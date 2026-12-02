@@ -1,8 +1,7 @@
 {
     "agents": [
         "antigravity",
-        "codex",
-        "opencode"
+        "codex"
     ],
     "cloud": false,
     "guidelines": true,
