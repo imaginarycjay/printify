@@ -2,7 +2,7 @@
 
 > **System Name**: **PressQueue**
 > **Approved v2 Title**: ***PressQueue: A Multi-Tenant Web-Based Printing Shop Operations, Job Scheduling, and Inventory Management System***
-> **Authoritative Manuscript Sync**: `capstone_paper/outline_paper/papers/outline_capstone_v2.docx` (**17 Locked FRs `FR-01`–`FR-17`**, **12 Smoke Tests `ST-01`–`ST-12`**, **46 Functional Tests `FT-01`–`FT-46`**, **`Tables 1–10`**, **`Appendices F–I`**; `Appendices A–E` are USM institutional forms and `Appendix J` is Curriculum Vitae).
+> **Authoritative Manuscript Sync**: `capstone_paper/outline_paper/papers/outline_capstone_drc-level-v2.docx` (**17 Locked FRs `FR-01`–`FR-17`**, **12 Smoke Tests `ST-01`–`ST-12`**, **46 Functional Tests `FT-01`–`FT-46`**, **`Tables 1–10`**, **`Figures 1–42`**, **`Appendices A–O`**; `Appendices A–E` are USM institutional forms, `Appendix F` is Current Business Process Diagram, `Appendices G–I` are Smoke/Functional/Regression testing records, `Appendix J` is compacted 2-page Task Allocation Matrix, `Appendix K` is Progress Report, `Appendices L–M` are AI Disclosure Statement `F25` & AI Checklist `F26`, `Appendix N` is Certificate of English Critic, and `Appendix O` is Curriculum Vitae). Standalone printable `F25 + F26`: `capstone_paper/outline_paper/papers/PressQueue_AI_Disclosure_and_Checklist_v2.docx`.
 > **Companion System Plan**: [`system_plan/pressqueue_v2_correction_plan_v2.md`](file:///home/imaginarycjay/printify/system_plan/pressqueue_v2_correction_plan_v2.md)
 > **Reference Benchmark**: `capstone_paper/outline_paper/scratch/outline_example_1.pdf` (*Eventia* — UERC ethics-exempt functional verification & pure academic diagram standard).
 
@@ -44,16 +44,17 @@
 > Testing materials consist of **Appendix F (`ST-01`–`ST-12`)**, **Appendix G (`FT-01`–`FT-46`)**, **Appendix H (`RT-____`)**, synthetic multi-tenant shop datasets, and sample print-ready documents (`PDF`, `PNG`, `DOCX`).
 
 ### 3.4 `Data Collection Procedure`
-1. **Test Case Derivation:** Map all seventeen locked functional requirements (`FR-01`–`FR-17`) and panel edge cases (`R1`–`R5`) into `ST-01`–`ST-12` (`Appendix F`) and `FT-01`–`FT-46` (`Appendix G`).
+0. **Stage 1 — Preliminary Domain Scoping (Pre-Development Workflow Consultations):** Informal interviews, direct workplace observations, and non-confidential workflow document reviews (blank job order slips, counter price lists, material lists) across selected local commercial printing and binding shops in Kabacan, Cotabato (shop identities anonymized; no personal respondent records, confidential financial ledgers, or formal survey responses collected) to ground the Current Business Process Diagram (`Appendix F`) and derive `FR-01`–`FR-17`.
+1. **Stage 2 — Test Case Derivation:** Map all seventeen locked functional requirements (`FR-01`–`FR-17`) and panel edge cases (`R1`–`R5`) into `ST-01`–`ST-12` (`Appendix G`) and `FT-01`–`FT-46` (`Appendix H`).
 2. **Test Environment & Synthetic Data Preparation:** Seed isolated tenant shops (*Normal*, *Busy*, *At capacity + Paused service*, and *Pending* application), physical printers (including wide-format/maintenance states), BOM-mapped paper/binding/ink inventory with ROP thresholds, role accounts, and sample print files.
 3. **Smoke Test Execution:** Execute `ST-01`–`ST-12` to confirm core routes, role redirects, tenant isolation guards, database connectivity, browser print preview, and report export routes respond cleanly.
 4. **Role-Based Functional Test Execution:** Execute `FT-01`–`FT-46` across positive paths and boundary conditions (concurrent `SELECT ... FOR UPDATE` stock locks, two-step proof retry, prepress locks & pre-print upgrades/downgrades with manual refunds, split early pickup with zero-balance completion, direct browser print dispatch, dual paper/ink QA spoilage, daily retention cleanup, and 3 standardized reports).
-5. **Defect Resolution & Regression Logging:** Record any *Failed* or *Needs Revision* case in `Appendix H`, apply code refinements, and re-test both the failed case and dependent workflows.
+5. **Defect Resolution & Regression Logging:** Record any *Failed* or *Needs Revision* case in `Appendix I`, apply code refinements, and re-test both the failed case and dependent workflows.
 
 ### 3.5 `Data Analysis Procedure`, `3.6 Validity`, and `3.7 Ethical Consideration`
 - **Data Analysis:** Compare `Actual Result` against `Expected Result` per test case using `Passed`, `Failed`, and `Needs Revision`, summarizing conformance across all four roles and modules.
 - **Validity:** Established via explicit forward and backward traceability linking every smoke (`ST-01`–`ST-12`) and functional (`FT-01`–`FT-46`) test case directly to `FR-01`–`FR-17` and verified through adviser review.
-- **Ethical Consideration:** Zero external human survey respondents or personally identifiable records; strictly synthetic tenant/customer datasets; logical multi-tenant isolation (`print_shop_id`), password hashing/2FA/passkeys, and automated post-completion artwork purging (`FR-17`).
+- **Ethical Consideration:** Preliminary informal shop-floor consultations during early scoping focused strictly on routine business workflows with shop identities anonymized and zero personal/confidential records collected; system verification recruits zero external human evaluation participants and runs strictly on synthetic multi-tenant datasets (preserving UERC human-subject exemption), supported by logical tenant isolation (`print_shop_id`), credential hashing/2FA/passkeys, and automated post-completion artwork purging (`FR-17`).
 
 ---
 
@@ -102,10 +103,10 @@ PressQueue follows the **5-Phase Modified Waterfall Model** (`PressQueue_Modifie
 
 | Objective | System Module | Functional Requirements |
 | :--- | :--- | :--- |
-| **Objective 1:** Develop a Job Scheduling and Production Queue Module showing live shop workload, independent item scheduling across multiple printers/staff, and direct browser print dispatch. | **Module 1:** Job Scheduling, Multi-Printer Queue & Direct Browser Print Dispatch | `FR-04`, `FR-07`, `FR-13`, `FR-14` |
-| **Objective 2:** Build a Multi-Tenant Order, Prepress, and Billing Module with Cover-Only intake, flexible 50%/100% payment verification, prepress spec locks, and scheduled file cleanup. | **Module 2:** Multi-Tenant Access, Order Intake, Prepress & Flexible Billing | `FR-01`, `FR-02`, `FR-03`, `FR-05`, `FR-08`, `FR-09`, `FR-10`, `FR-11`, `FR-12` |
-| **Objective 3:** Implement an Inventory and Operational Reporting Module with BOM deductions, concurrency locks, rework spoilage logging, ROP alerts, and printable/downloadable reports. | **Module 3:** BOM Inventory Control & Standardized Operational Reporting | `FR-06`, `FR-15`, `FR-16` |
-| **Objective 4:** Verify functional conformance, multi-tenant data isolation, and operational readiness through developer-executed Smoke, Functional, and Regression testing. | **Module 4:** Automated Storage Lifecycle, Governance, Notifications & Verification | `FR-17` *(plus full verification of `FR-01`–`FR-17` across `ST-01`–`ST-12` & `FT-01`–`FT-46`)* |
+| **Objective 1:** Develop a Job Scheduling and Production Queue Module to display live shop workload and manage multi-printer job queues. | **Module 1:** Job Scheduling, Multi-Printer Queue & Direct Browser Print Dispatch | `FR-04`, `FR-07`, `FR-13`, `FR-14` |
+| **Objective 2:** Build a Multi-Tenant Order, Prepress, and Billing Management Module to manage isolated shop workspaces, order intake, prepress review, and payment verification. | **Module 2:** Multi-Tenant Access, Order Intake, Prepress & Flexible Billing | `FR-01`, `FR-02`, `FR-03`, `FR-05`, `FR-08`, `FR-09`, `FR-10`, `FR-11`, `FR-12` |
+| **Objective 3:** Implement an Inventory Management and Operational Reporting Module to track material inventory and generate operational reports. | **Module 3:** BOM Inventory Control & Standardized Operational Reporting | `FR-06`, `FR-15`, `FR-16` |
+| **Objective 4:** Evaluate the system's functionality through Smoke, Functional, and Regression Testing. | **Module 4:** Automated Storage Lifecycle, Governance, Notifications & Verification | `FR-17` *(plus full verification of `FR-01`–`FR-17` across `ST-01`–`ST-12` & `FT-01`–`FT-46`)* |
 
 ### 5.2 Locked 17 Functional Requirements (`FR-01`–`FR-17` — Exact 1-to-1 Parity with `UC-1`–`UC-4` & `AD-01`–`AD-17`)
 
@@ -146,7 +147,8 @@ PressQueue follows the **5-Phase Modified Waterfall Model** (`PressQueue_Modifie
 1. **`Figure 1` — Conceptual Framework (`PressQueue_Conceptual_Framework_v2.png`):** 4-stage **IPOO** model (already clean — keep untouched).
 2. **`Figure 2` — Modified Waterfall Model (`PressQueue_Modified_Waterfall_v2.png`):** 5-phase Modified Waterfall with feedback loops (already clean — keep untouched).
 3. **`Figure 3` — Deployment Diagram (`PressQueue_Deployment_Diagram_v5.png` — NEW appended version):** Clean UML 2.5 single-VPS topology derived from `v4` with the bottom-left `Scope Note / Fallback Summary` box removed, leaving only pure deployment nodes and the minimal 2-line arrow legend.
-4. **Entity-Relationship Diagram (`PressQueue_ERD_v2.png`):** Pure 18-table Crow's Foot ERD matching live Laravel migrations (`print_shops`, `users`, `platform_settings`, `staff_invitations`, `audit_logs`, `notifications`, `printers`, `shop_services`, `document_printing_configs`, `thesis_binding_configs`, `inventory_items`, `service_boms`, `thesis_binding_bom_items`, `stock_movements`, `orders`, `order_items`, `payments`, `spec_revisions`) with dark-slate entity headers and orthogonal connectors (zero callout boxes or banners).
+4. **`Figure 4` — Proposed Business Process Diagram (`PressQueue_Proposed_Business_Process.png`):** Horizontal 4-lane landscape swimlane diagram (`Customer`, `PressQueue Platform`, `Printing Shop Owner`, `Production Staff`) placed as the first subsection under `Project Design` (paired with **`Appendix F. Current Business Process Diagram`** using `PressQueue_Current_Business_Process.png`).
+5. **Entity-Relationship Diagram (`PressQueue_ERD_v2.png` — `Figure 19`):** Pure 18-table Crow's Foot ERD matching live Laravel migrations (`print_shops`, `users`, `platform_settings`, `staff_invitations`, `audit_logs`, `notifications`, `printers`, `shop_services`, `document_printing_configs`, `thesis_binding_configs`, `inventory_items`, `service_boms`, `thesis_binding_bom_items`, `stock_movements`, `orders`, `order_items`, `payments`, `spec_revisions`) with dark-slate entity headers and orthogonal connectors (zero callout boxes or banners).
 5. **Four Modular Use Case Diagrams (`use_cases/PressQueue_UC-1`..`UC-4`):** Pure stick figures + single boundary rectangle titled inside at top + white ovals matching `FR-01`–`FR-17` verbatim:
    - **`UC-1` Account Access, Tenant Governance, and Shop Configuration:** `FR-01`, `FR-02`, `FR-03`, `FR-04`, `FR-05`
    - **`UC-2` Marketplace Ordering, Payment, and Settlement:** `FR-07`, `FR-08`, `FR-09`, `FR-10`
@@ -210,11 +212,14 @@ Modeled after `outline_example_1.pdf` Figure 36 using clean monthly columns (`Ju
 
 ---
 
-## 10. Verification Appendices Index (`Appendices F–I` — Synced to `outline_capstone_v2.docx`)
+## 10. Business Process, Verification & Compliance Appendices Index (`Appendices F–O` — Synced to `outline_capstone_drc-level-v2.docx`)
 
-*(Note: `Appendices A–E` hold official USM institutional forms and `Appendix J` holds the Curriculum Vitae.)*
+*(Note: `Appendices A–E` hold official USM institutional forms, `Appendix F` holds the Current Business Process Diagram, `Appendices G–I` hold testing records, `Appendix J` holds the compacted 2-page Task Allocation Matrix, `Appendix K` holds the Progress Report, `Appendices L–M` hold the AI Disclosure Statement & AI Checklist, `Appendix N` holds the Certificate of English Critic, and `Appendix O` holds the Curriculum Vitae.)*
 
-### `Appendix F. Test Cases for Smoke Testing` (`ST-01` to `ST-12`)
+### `Appendix F. Current Business Process Diagram`
+- Landscape 3-lane horizontal swimlane diagram (`PressQueue_Current_Business_Process.png`) tracing the existing manual workflow across Customers, Shop Owners / Counter Staff, and Production Staff.
+
+### `Appendix G. Test Cases for Smoke Testing` (`ST-01` to `ST-12`)
 - **ST-01:** Public Landing Page & Marketplace Workload Badges
 - **ST-02:** Registration, Role Auth, Profile & Session Logout
 - **ST-03:** Multi-Tenant Workspace Isolation Guard
@@ -228,7 +233,7 @@ Modeled after `outline_example_1.pdf` Figure 36 using clean monthly columns (`Ju
 - **ST-11:** Standardized Report Center Preview
 - **ST-12:** Printable & Downloadable Report Export Actions
 
-### `Appendix G. Test Cases for Functional Testing` (`FT-01` to `FT-46`)
+### `Appendix H. Test Cases for Functional Testing` (`FT-01` to `FT-46`)
 
 - **Super Admin Role (`FT-01`–`FT-06`):**
   - `FT-01` Tenant Shop Registration Approval & Rejection Resubmission (`FR-03`)
@@ -281,5 +286,9 @@ Modeled after `outline_example_1.pdf` Figure 36 using clean monthly columns (`Ju
   - `FT-45` Granular Item-Level Order Tracker & Early Pickup View (`FR-13`)
   - `FT-46` Post-Retention Order History & Official Receipt Access (`FR-10`, `FR-17`)
 
-### `Appendix H. Regression Test Records` (`RT-____`, `RT-01`, `RT-02`) & `Appendix I. Task Allocation Matrix (TAM)`
-- Structured ISO/IEC/IEEE 29119 regression record templates tracking defect cause, modified component, re-tested primary case, adjacent dependent cases, and sign-off status, followed by the project developer Task Allocation Matrix (`Appendix I`).
+### `Appendix I. Regression Test Records` (`RT-____`, `RT-01`, `RT-02`) & Compliance Appendices (`Appendices J–O`)
+- **`Appendix I`:** Structured ISO/IEC/IEEE 29119 regression record templates tracking defect cause, modified component, re-tested primary case, adjacent dependent cases, and sign-off status.
+- **`Appendix J. Task Allocation Matrix (TAM)` (`USM-EDR-F20-Rev.0.2025.09.08`):** Compacted 12-row matrix (`≤ 2 pages`) maintaining an exact `50.0% Perez : 50.0% Comission` balance aligned with `FR-01`–`FR-17`, `29` verified references, `Figures 1–42`, and `Appendices G–I`.
+- **`Appendix K. Progress Report` (`USM-EDR-F22-Rev.0.2025.09.08`):** Full chronological milestone report (`February 2026 – December 2026`) with Summary of Group Activities, Individual Contributions, and Accomplishment Summary.
+- **`Appendix L. AI Disclosure Statement` (`USM-EDR-F25-Rev.0.2026.07.15`) & `Appendix M. AI Checklist` (`USM-EDR-F26-Rev.0.2026.07.15`):** Updated v2 disclosure covering **Google Gemini** and **Google Antigravity (Pro)** (including verified `Computer code generation or correction` and Non-Text Media table for `Figures 1–4, 19–42` & `Appendix F`), plus standalone printable copy at `PressQueue_AI_Disclosure_and_Checklist_v2.docx`.
+- **`Appendix N. Certificate of English Critic`** & **`Appendix O. Curriculum Vitae`**.
