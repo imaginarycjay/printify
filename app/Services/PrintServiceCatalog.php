@@ -135,6 +135,14 @@ class PrintServiceCatalog
     }
 
     /**
+     * Resolve a human-readable display label for a service key.
+     */
+    public static function label(string $key): string
+    {
+        return static::find($key)['name'] ?? ucwords(str_replace('_', ' ', $key));
+    }
+
+    /**
      * Get all customer-orderable print services (excluding administrative core hubs).
      *
      * @return array<string, array{key: string, name: string, description: string, icon: string, gradient: string, badge_color: string}>

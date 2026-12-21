@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Services\PrintServiceCatalog;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -132,6 +133,40 @@ class PrintShop extends Model
     public function isSuspended(): bool
     {
         return $this->getAttribute('approval_status') === self::STATUS_SUSPENDED;
+    }
+
+    /**
+     * Scope shops to approved tenants that have completed setup and are publicly listed.
+     *
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopePubliclyListed(Builder $query): Builder
+    {
+        return $query
+            ->where('approval_status', self::STATUS_APPROVED)
+            ->where('is_setup_completed', true);
+    }
+
+    /**
+     * Resolve a publicly listed print shop by ID and optionally verify an accepting service.
+     */
+    public static function findPubliclyListedOrFail(int $shopId, ?string $requiredServiceKey = null): self
+    {
+        /** @var self $shop */
+        $shop = static::query()->publiclyListed()->findOrFail($shopId);
+
+        if ($requiredServiceKey !== null) {
+            /** @var ShopService $service */
+            $service = $shop->services()->where('service_key', $requiredServiceKey)->firstOrFail();
+            abort_unless(
+                $service->acceptsOrders(),
+                422,
+                'This service is not accepting orders. Please browse other shops.'
+            );
+        }
+
+        return $shop;
     }
 
     /**

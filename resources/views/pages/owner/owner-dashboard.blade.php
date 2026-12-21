@@ -58,7 +58,7 @@ new class extends Component {
     }
 }; ?>
 
-<div class="pq-page flex flex-col justify-between p-4 sm:px-8 sm:py-5">
+<div class="pq-page flex flex-col justify-between">
     @php
         $user = auth()->user();
         $shop = $user?->printShop;
@@ -82,75 +82,36 @@ new class extends Component {
     @endphp
 
     <!-- App Launcher Top Navigation Bar -->
-    <header class="w-full max-w-6xl mx-auto flex flex-wrap gap-4 items-center justify-between py-3 border-b border-slate-200 dark:border-slate-800">
-        <div class="flex items-center gap-3">
-            <span data-theme-keep class="flex size-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-700 dark:bg-slate-800">
-                <x-app-logo-icon class="size-6" />
-            </span>
-            <div class="min-w-0">
-                <div class="flex items-center gap-2">
-                    <h1 class="truncate text-base font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">{{ $shop ? $shop->name : config('app.name', 'PressQueue') }}</h1>
-                    <span class="pq-badge-brand">Owner</span>
-                </div>
-                <p class="text-xs text-slate-600 dark:text-slate-400">Shop workspace &amp; applications</p>
-            </div>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2.5">
-            @if ($shop)
-                <a href="{{ route('owner.platform') }}" wire:navigate class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:border-blue-600 hover:text-slate-950 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-blue-400 dark:hover:text-white transition-colors">
-                    <flux:icon name="cog-6-tooth" class="size-4" />
-                    Shop Settings
-                </a>
-            @endif
-            <a href="{{ route('owner.wizard') }}" wire:navigate class="hidden sm:inline-flex min-h-10 items-center gap-1.5 px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:border-blue-600 hover:text-slate-950 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-blue-400 dark:hover:text-white transition-colors">
-                <flux:icon name="adjustments-horizontal" class="size-3.5 text-slate-500 dark:text-slate-400" />
-                Re-run Setup Wizard
+    <x-workspace-header
+        :title="$shop ? $shop->name : config('app.name', 'PressQueue')"
+        subtitle="Shop workspace & applications"
+        badge="Owner"
+        :show-brand-logo="true"
+    >
+        @if ($shop)
+            <a href="{{ route('owner.platform') }}" wire:navigate class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:border-blue-600 hover:text-slate-950 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-blue-400 dark:hover:text-white transition-colors">
+                <flux:icon name="cog-6-tooth" class="size-4" />
+                Shop Settings
             </a>
-            <livewire:notification-bell />
-            <x-theme-toggle />
-
-            <!-- Profile Settings Link -->
-            <a
-                href="{{ route('profile.edit') }}"
-                wire:navigate
-                class="group flex items-center gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-600 dark:hover:border-blue-400 rounded-full py-1 px-3 transition-colors cursor-pointer"
-            >
-                @if ($user?->avatarUrl())
-                    <img src="{{ $user->avatarUrl() }}" alt="{{ $user->name }}" class="size-6 rounded-full object-cover border border-blue-600/40" />
-                @else
-                    <span data-theme-keep class="size-6 rounded-full bg-slate-900 text-white dark:bg-blue-600 text-xs font-extrabold flex items-center justify-center">
-                        {{ $user?->initials() }}
-                    </span>
-                @endif
-                <span class="text-xs font-bold text-slate-800 dark:text-slate-200 group-hover:text-blue-700 dark:group-hover:text-blue-400 hidden sm:inline">{{ $user?->name }}</span>
-                <flux:icon name="cog-6-tooth" class="size-3.5 text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-400" />
-            </a>
-
-            <!-- Log Out Button -->
-            <form method="POST" action="{{ route('logout') }}" class="inline-flex items-center">
-                @csrf
-                <button
-                    type="submit"
-                    title="Log Out"
-                    class="inline-flex min-h-10 items-center gap-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-rose-300 hover:bg-rose-50 text-rose-700 dark:hover:bg-rose-950/60 dark:text-rose-300 rounded-xl px-3 transition-colors cursor-pointer"
-                >
-                    <flux:icon name="arrow-right-start-on-rectangle" class="size-4" />
-                    <span class="text-xs font-bold hidden sm:inline">Log Out</span>
-                </button>
-            </form>
-        </div>
-    </header>
+        @endif
+        <a href="{{ route('owner.wizard') }}" wire:navigate class="hidden sm:inline-flex min-h-10 items-center gap-1.5 px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:border-blue-600 hover:text-slate-950 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-blue-400 dark:hover:text-white transition-colors">
+            <flux:icon name="adjustments-horizontal" class="size-3.5 text-slate-500 dark:text-slate-400" />
+            Re-run Setup Wizard
+        </a>
+        <x-user-header-controls :user="$user" />
+    </x-workspace-header>
 
     @if ($shop && $shop->getAttribute('approval_status') !== 'approved')
-        <aside class="mx-auto mt-4 flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm dark:border-amber-800 dark:bg-amber-950/50">
-            <p class="text-amber-900 dark:text-amber-200"><strong>{{ match ($shop->getAttribute('approval_status')) { 'rejected' => 'Application needs changes.', 'suspended' => 'Shop suspended.', default => 'Shop approval pending.' } }}</strong> Your shop is hidden from customers until approved.</p>
-            <a href="{{ route('owner.platform') }}" wire:navigate class="inline-flex min-h-10 items-center gap-2 font-bold text-amber-800 hover:underline dark:text-amber-300">Review shop profile <flux:icon name="arrow-right" class="size-4" /></a>
-        </aside>
+        <div class="w-full max-w-6xl mx-auto px-4 sm:px-6 mt-4">
+            <aside class="flex w-full flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm dark:border-amber-800 dark:bg-amber-950/50">
+                <p class="text-amber-900 dark:text-amber-200"><strong>{{ match ($shop->getAttribute('approval_status')) { 'rejected' => 'Application needs changes.', 'suspended' => 'Shop suspended.', default => 'Shop approval pending.' } }}</strong> Your shop is hidden from customers until approved.</p>
+                <a href="{{ route('owner.platform') }}" wire:navigate class="inline-flex min-h-10 items-center gap-2 font-bold text-amber-800 hover:underline dark:text-amber-300">Review shop profile <flux:icon name="arrow-right" class="size-4" /></a>
+            </aside>
+        </div>
     @endif
 
     <!-- Main App Launcher Body -->
-    <main class="w-full max-w-5xl mx-auto my-auto py-8 sm:py-10 space-y-8">
+    <main class="w-full max-w-5xl mx-auto my-auto px-4 sm:px-6 py-8 sm:py-10 space-y-8">
         <!-- Main App Launcher Title & Stats -->
         <div class="text-center space-y-3">
             <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">App Launcher</h2>

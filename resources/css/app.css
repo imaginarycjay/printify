@@ -116,6 +116,25 @@ html.dark {
         @apply sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-sm dark:border-slate-800 dark:bg-slate-900/95;
     }
 
+    .pq-platform-header {
+        position: sticky;
+        top: 0;
+        z-index: 40;
+        width: 100%;
+        padding-inline: max(clamp(1.25rem, 4vw, 3rem), calc((100% - 80rem) / 2));
+        background: var(--pq-canvas);
+        border-bottom: 1px solid color-mix(in oklab, var(--pq-border-strong) 65%, transparent);
+        box-shadow: 0 4px 18px -12px rgb(0 0 0 / 18%);
+    }
+
+    @supports (backdrop-filter: blur(10px)) or (-webkit-backdrop-filter: blur(10px)) {
+        .pq-platform-header {
+            background: color-mix(in oklab, var(--pq-canvas) 86%, transparent);
+            -webkit-backdrop-filter: blur(10px);
+            backdrop-filter: blur(10px);
+        }
+    }
+
     .pq-back-btn {
         @apply inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-700 transition-colors hover:border-blue-600 hover:text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-blue-400 dark:hover:text-white;
     }
@@ -174,25 +193,6 @@ body.pressqueue-landing {
     --landing-line: var(--color-slate-700);
     --landing-accent: var(--color-blue-400);
     --landing-good: var(--color-emerald-400);
-}
-
-.pressqueue-landing > header {
-    position: sticky;
-    top: 0;
-    z-index: 40;
-    max-width: none;
-    padding-inline: max(clamp(1.25rem, 4vw, 3rem), calc((100% - 80rem) / 2));
-    background: var(--landing-canvas);
-    border-bottom-color: color-mix(in oklab, var(--landing-line) 65%, transparent);
-    box-shadow: 0 4px 18px -12px rgb(0 0 0 / 18%);
-}
-
-@supports (backdrop-filter: blur(10px)) or (-webkit-backdrop-filter: blur(10px)) {
-    .pressqueue-landing > header {
-        background: color-mix(in oklab, var(--landing-canvas) 86%, transparent);
-        -webkit-backdrop-filter: blur(10px);
-        backdrop-filter: blur(10px);
-    }
 }
 
 .pressqueue-landing .landing-container {

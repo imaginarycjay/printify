@@ -360,55 +360,28 @@ new #[Title('Sales & Financial Analytics Hub')] class extends Component {
     @endphp
 
     <!-- Top Navigation Header -->
-    <header class="w-full pq-topbar sticky top-0 z-30 px-4 sm:px-8 py-3.5 flex items-center justify-between gap-3">
-        <!-- Brand & Hub Identity -->
-        <div class="flex items-center gap-3.5 min-w-0">
-            <x-app-back-link :href="$analyticsBack['url']" :label="$analyticsBack['label']" :navigate="true" />
-            <span class="hidden sm:flex size-10 items-center justify-center rounded-xl border border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300 shrink-0">
-                <flux:icon name="chart-bar-square" class="size-5" />
-            </span>
-            <div class="min-w-0">
-                <h1 class="text-sm sm:text-base font-bold text-slate-900 dark:text-white tracking-tight truncate">
-                    Sales & Financial Analytics Hub
-                </h1>
-                <p class="text-[11px] text-slate-600 dark:text-slate-400 truncate">{{ $shop ? $shop->name : 'PressQueue' }} &bull; Live Cashflow &amp; BOM Net Profit Margins</p>
-            </div>
-        </div>
+    <x-workspace-header
+        title="Sales & Financial Analytics Hub"
+        :subtitle="($shop ? $shop->name : 'PressQueue').' · Live Cashflow & BOM Net Profit Margins'"
+        icon="chart-bar-square"
+        :back-url="$analyticsBack['url']"
+        :back-label="$analyticsBack['label']"
+        :full-width="true"
+    >
+        <button
+            wire:click="downloadCsv"
+            class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-white dark:bg-slate-950 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 text-slate-700 dark:text-slate-300 hover:text-emerald-700 dark:hover:text-emerald-400 border border-slate-300 dark:border-slate-800 hover:border-emerald-300 dark:hover:border-emerald-500/30 transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer"
+        >
+            <flux:icon name="arrow-down-tray" class="size-3.5 text-emerald-600 dark:text-emerald-400" />
+            <span class="hidden sm:inline">Export CSV Ledger</span>
+        </button>
 
-        <!-- Quick Actions -->
-        <div class="flex items-center gap-2 sm:gap-2.5 shrink-0">
-            <livewire:notification-bell />
-            <x-theme-toggle />
-
-            <button 
-                wire:click="downloadCsv"
-                class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-white dark:bg-slate-950 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 text-slate-700 dark:text-slate-300 hover:text-emerald-700 dark:hover:text-emerald-400 border border-slate-300 dark:border-slate-800 hover:border-emerald-300 dark:hover:border-emerald-500/30 transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer"
-            >
-                <flux:icon name="arrow-down-tray" class="size-3.5 text-emerald-600 dark:text-emerald-400" />
-                <span class="hidden sm:inline">Export CSV Ledger</span>
-            </button>
-
-            <!-- Owner Profile Badge -->
-            <a
-                href="{{ route('profile.edit') }}"
-                wire:navigate
-                class="group flex items-center gap-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 hover:border-blue-600 dark:hover:border-blue-400 rounded-xl py-1 px-2.5 transition-colors cursor-pointer"
-                title="Account Settings"
-            >
-                @if ($user?->avatarUrl())
-                    <img src="{{ $user->avatarUrl() }}" alt="{{ $user->name }}" class="size-6 rounded-full object-cover border border-blue-600/40" />
-                @else
-                    <span class="size-6 rounded-full bg-slate-900 text-white dark:bg-blue-600 text-[10px] font-black flex items-center justify-center">
-                        {{ $user?->initials() }}
-                    </span>
-                @endif
-                <div class="leading-tight hidden md:block text-left">
-                    <p class="text-xs font-bold text-slate-800 dark:text-slate-200 group-hover:text-blue-700 dark:group-hover:text-blue-400 transition-colors">{{ $user?->name }}</p>
-                    <p class="text-[9px] text-slate-500 uppercase font-semibold">Shop Owner</p>
-                </div>
-            </a>
-        </div>
-    </header>
+        <x-user-header-controls
+            :user="$user"
+            profile-subtitle="Shop Owner"
+            :show-logout="false"
+        />
+    </x-workspace-header>
 
     <!-- Main Analytics Hub Body -->
     <main class="flex-1 w-full px-4 sm:px-8 py-6 space-y-6 max-w-full">

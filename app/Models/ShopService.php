@@ -59,7 +59,7 @@ class ShopService extends Model
 
     public function acceptsOrders(): bool
     {
-        return $this->is_active && ! $this->isPaused() && $this->printShop?->getAttribute('approval_status') === 'approved'
+        return $this->is_active && ! $this->isPaused() && (bool) $this->printShop?->isApproved()
             && $this->printShop->is_setup_completed;
     }
 

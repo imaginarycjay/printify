@@ -23,10 +23,7 @@ new class extends Component {
 
     public function selectedShop(): PrintShop
     {
-        $shop = PrintShop::where('approval_status', 'approved')->where('is_setup_completed', true)->findOrFail($this->shopId);
-        $service = $shop->services()->where('service_key', 'thesis_binding')->firstOrFail();
-        abort_unless($service->acceptsOrders(), 422, 'This service is not accepting orders. Please browse other shops.');
-        return $shop;
+        return PrintShop::findPubliclyListedOrFail($this->shopId, 'thesis_binding');
     }
 
     public function rendering(mixed $view): void
@@ -408,24 +405,17 @@ new class extends Component {
     @endphp
 
     <!-- Sticky Navigation Topbar -->
-    <header class="w-full pq-topbar sticky top-0 z-30">
-        <div class="max-w-5xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
-            <div class="flex items-center gap-3 min-w-0">
-                <x-app-back-link :href="route('shops.show', $this->shopId)" :label="$shop->name" :navigate="true" />
-                <div class="min-w-0">
-                    <h1 class="text-sm font-bold text-slate-900 dark:text-white tracking-tight leading-tight truncate">{{ $shop ? $shop->name : 'PressQueue' }}</h1>
-                    <span class="text-[11px] text-indigo-700 dark:text-indigo-400 font-semibold">Thesis Binding Order Portal</span>
-                </div>
-            </div>
-
-            <div class="flex items-center gap-2.5 shrink-0">
-                <x-theme-toggle />
-                <div class="size-7 rounded-full bg-slate-900 text-white dark:bg-blue-600 text-xs font-extrabold flex items-center justify-center">
-                    {{ $user?->initials() }}
-                </div>
-            </div>
-        </div>
-    </header>
+    <x-workspace-header
+        :title="$shop ? $shop->name : config('app.name', 'PressQueue')"
+        subtitle="Thesis Binding Order Portal"
+        subtitle-class="text-[11px] text-indigo-700 dark:text-indigo-400 font-semibold truncate"
+        :back-url="route('shops.show', $this->shopId)"
+        :back-label="$shop->name"
+        max-width="max-w-5xl"
+    >
+        <x-theme-toggle />
+        <x-user-avatar :user="$user" size="md" />
+    </x-workspace-header>
 
     <!-- Main Container -->
     <main class="w-full max-w-5xl mx-auto px-4 pt-6 space-y-8 relative z-20">

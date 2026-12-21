@@ -55,6 +55,15 @@
                 'heading' => __('Verification failed'),
                 'body' => $rawError,
             ];
+        } elseif ($errors->has('google')) {
+            $feedback = [
+                'variant' => str_contains($lower, 'cancelled') || str_contains($lower, 'not configured') ? 'warning' : 'danger',
+                'icon' => str_contains($lower, 'cancelled') || str_contains($lower, 'not configured') ? 'exclamation-triangle' : 'exclamation-circle',
+                'heading' => str_contains($lower, 'cancelled')
+                    ? __('Google sign-in cancelled')
+                    : (str_contains($lower, 'not configured') ? __('Google sign-in unavailable') : __('Google sign-in failed')),
+                'body' => $rawError,
+            ];
         } elseif ($errors->has('password')) {
             $feedback = [
                 'variant' => 'danger',

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Auth\GoogleAuthController;
 use App\Http\Controllers\PlatformController;
 use App\Models\User;
 use Illuminate\Support\Facades\Route;
@@ -7,6 +8,10 @@ use Illuminate\Support\Facades\Route;
 Route::view('/', 'welcome')->name('home');
 Route::livewire('shops', 'pages::shops')->name('shops.index');
 Route::livewire('shops/{shop}', 'pages::shop')->whereNumber('shop')->name('shops.show');
+Route::middleware(['guest', 'throttle:20,1'])->group(function (): void {
+    Route::get('auth/google/redirect', [GoogleAuthController::class, 'redirect'])->name('auth.google.redirect');
+    Route::get('auth/google/callback', [GoogleAuthController::class, 'callback'])->name('auth.google.callback');
+});
 Route::livewire('register/shop', 'pages::owner-register')->middleware('guest')->name('owner.register');
 Route::post('register/shop', [PlatformController::class, 'registerOwner'])->middleware(['guest', 'throttle:6,1'])->name('owner.register.store');
 Route::livewire('staff-invitations/{token}', 'pages::staff-invitation')->name('staff.invitation');

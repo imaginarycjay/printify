@@ -21,10 +21,7 @@ new #[Title('Order Document Printing')] class extends Component {
 
     public function selectedShop(): PrintShop
     {
-        $shop = PrintShop::where('approval_status', 'approved')->where('is_setup_completed', true)->findOrFail($this->shopId);
-        $service = $shop->services()->where('service_key', 'document_printing')->firstOrFail();
-        abort_unless($service->acceptsOrders(), 422, 'This service is not accepting orders. Please browse other shops.');
-        return $shop;
+        return PrintShop::findPubliclyListedOrFail($this->shopId, 'document_printing');
     }
 
     public function rendering(mixed $view): void
@@ -443,29 +440,22 @@ new #[Title('Order Document Printing')] class extends Component {
     @endphp
 
     <!-- Top Header Navigation -->
-    <header class="w-full pq-topbar sticky top-0 z-30">
-        <div class="max-w-5xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
-            <div class="flex items-center gap-3 min-w-0">
-                <x-app-back-link :href="route('shops.show', $this->shopId)" :label="$shop->name" :navigate="true" />
-                <div class="min-w-0">
-                    <h1 class="text-sm sm:text-base font-bold text-slate-900 dark:text-white tracking-tight truncate">Order Document Printing</h1>
-                    <p class="text-[11px] text-slate-600 dark:text-slate-400 truncate">{{ $shop ? $shop->name : 'PressQueue' }} &bull; High-Speed Document Xerox, Duplex &amp; Ring Binding</p>
-                </div>
-            </div>
-
-            <!-- Step Indicator & Theme Toggle -->
-            <div class="flex items-center gap-3 shrink-0">
-                <div class="flex items-center gap-2">
-                    <span class="size-7 rounded-full flex items-center justify-center text-xs font-bold tabular-nums {{ $step >= 1 ? 'bg-blue-600 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-500' }}">1</span>
-                    <span class="w-4 h-0.5 {{ $step >= 2 ? 'bg-blue-600' : 'bg-slate-200 dark:bg-slate-800' }}"></span>
-                    <span class="size-7 rounded-full flex items-center justify-center text-xs font-bold tabular-nums {{ $step >= 2 ? 'bg-blue-600 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-500' }}">2</span>
-                    <span class="w-4 h-0.5 {{ $step >= 3 ? 'bg-blue-600' : 'bg-slate-200 dark:bg-slate-800' }}"></span>
-                    <span class="size-7 rounded-full flex items-center justify-center text-xs font-bold tabular-nums {{ $step >= 3 ? 'bg-blue-600 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-500' }}">3</span>
-                </div>
-                <x-theme-toggle />
-            </div>
+    <x-workspace-header
+        title="Order Document Printing"
+        :subtitle="($shop ? $shop->name : 'PressQueue').' · High-Speed Document Xerox, Duplex & Ring Binding'"
+        :back-url="route('shops.show', $this->shopId)"
+        :back-label="$shop->name"
+        max-width="max-w-5xl"
+    >
+        <div class="flex items-center gap-2">
+            <span class="size-7 rounded-full flex items-center justify-center text-xs font-bold tabular-nums {{ $step >= 1 ? 'bg-blue-600 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-500' }}">1</span>
+            <span class="w-4 h-0.5 {{ $step >= 2 ? 'bg-blue-600' : 'bg-slate-200 dark:bg-slate-800' }}"></span>
+            <span class="size-7 rounded-full flex items-center justify-center text-xs font-bold tabular-nums {{ $step >= 2 ? 'bg-blue-600 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-500' }}">2</span>
+            <span class="w-4 h-0.5 {{ $step >= 3 ? 'bg-blue-600' : 'bg-slate-200 dark:bg-slate-800' }}"></span>
+            <span class="size-7 rounded-full flex items-center justify-center text-xs font-bold tabular-nums {{ $step >= 3 ? 'bg-blue-600 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-500' }}">3</span>
         </div>
-    </header>
+        <x-theme-toggle />
+    </x-workspace-header>
 
     <!-- Main Content Body -->
     <main class="w-full max-w-5xl mx-auto px-4 sm:px-6 pt-6 relative z-20">

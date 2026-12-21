@@ -77,6 +77,137 @@ class Navigation
     }
 
     /**
+     * Resolve dynamic primary header navigation items for public, auth, and platform pages.
+     *
+     * @return list<array{key: string, label: string, href: string, icon: ?string, current: bool, variant: 'link'|'muted'|'primary'}>
+     */
+    public static function publicNavItems(?User $user = null, ?string $routeName = null, bool $hasBackLink = false): array
+    {
+        $routeName ??= request()->route()?->getName();
+        $isHome = $routeName === 'home';
+        $items = [];
+
+        if (! $hasBackLink) {
+            $items[] = [
+                'key' => 'find_shops',
+                'label' => 'Find shops',
+                'href' => route('shops.index'),
+                'icon' => 'building-storefront',
+                'current' => $routeName === 'shops.index',
+                'variant' => 'link',
+            ];
+        }
+
+        if (! $user || $isHome) {
+            $items[] = [
+                'key' => 'shop_plans',
+                'label' => 'Shop plans',
+                'href' => $isHome ? '#pricing' : route('home').'#pricing',
+                'icon' => null,
+                'current' => false,
+                'variant' => 'link',
+            ];
+        }
+
+        if ($user) {
+            if (! $hasBackLink) {
+                $items[] = [
+                    'key' => 'dashboard',
+                    'label' => 'My dashboard',
+                    'href' => route('dashboard'),
+                    'icon' => null,
+                    'current' => in_array($routeName, ['dashboard', 'admin.shops', 'owner.dashboard', 'staff.dashboard', 'customer.dashboard'], true),
+                    'variant' => 'link',
+                ];
+            }
+
+            return $items;
+        }
+
+        $items[] = [
+            'key' => 'register_shop',
+            'label' => 'Register a shop',
+            'href' => route('owner.register'),
+            'icon' => null,
+            'current' => $routeName === 'owner.register',
+            'variant' => 'muted',
+        ];
+
+        $items[] = [
+            'key' => 'sign_in',
+            'label' => 'Sign in',
+            'href' => route('login'),
+            'icon' => null,
+            'current' => $routeName === 'login',
+            'variant' => 'primary',
+        ];
+
+        return $items;
+    }
+
+    /**
+     * Resolve registration account-type switcher items shared by customer and shop owner registration pages.
+     *
+     * @return list<array{route: string, label: string, href: string, current: bool}>
+     */
+    public static function registrationAccountTypes(?string $routeName = null): array
+    {
+        $routeName ??= request()->route()?->getName();
+
+        return [
+            [
+                'route' => 'register',
+                'label' => __('Customer'),
+                'href' => route('register'),
+                'current' => $routeName === 'register',
+            ],
+            [
+                'route' => 'owner.register',
+                'label' => __('Print shop owner'),
+                'href' => route('owner.register'),
+                'current' => $routeName === 'owner.register',
+            ],
+        ];
+    }
+
+    /**
+     * Resolve account settings navigation items shared by desktop sidebar and mobile tabs.
+     *
+     * @return list<array{route: string, label: string, mobileLabel: string, icon: string, href: string, current: bool}>
+     */
+    public static function settingsNavItems(?string $routeName = null): array
+    {
+        $routeName ??= request()->route()?->getName();
+
+        return [
+            [
+                'route' => 'profile.edit',
+                'label' => 'Profile Information',
+                'mobileLabel' => 'Profile',
+                'icon' => 'user',
+                'href' => route('profile.edit'),
+                'current' => $routeName === 'profile.edit',
+            ],
+            [
+                'route' => 'security.edit',
+                'label' => 'Password & Security',
+                'mobileLabel' => 'Security',
+                'icon' => 'lock-closed',
+                'href' => route('security.edit'),
+                'current' => $routeName === 'security.edit',
+            ],
+            [
+                'route' => 'appearance.edit',
+                'label' => 'Appearance',
+                'mobileLabel' => 'Appearance',
+                'icon' => 'swatch',
+                'href' => route('appearance.edit'),
+                'current' => $routeName === 'appearance.edit',
+            ],
+        ];
+    }
+
+    /**
      * Resolve deterministic contextual back target and breadcrumbs for non-root pages.
      *
      * @param  array{shop?: PrintShop|null, from?: string|null, is_setup_completed?: bool}  $context

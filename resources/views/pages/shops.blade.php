@@ -18,7 +18,7 @@ new class extends Component {
     <main class="mx-auto w-full max-w-6xl space-y-8 px-4 py-8 sm:px-6 sm:py-12">
         <x-platform-feedback />
         @php
-            $shops = App\Models\PrintShop::where('approval_status', 'approved')->where('is_setup_completed', true)
+            $shops = App\Models\PrintShop::publiclyListed()
                 ->when($this->service !== '', fn ($q) => $q->whereHas('services', fn ($q) => $q->where('service_key', $this->service)->where('is_active', true)))
                 ->with(['services' => fn ($q) => $q->where('is_active', true)->whereIn('service_key', ['thesis_binding', 'document_printing'])])
                 ->orderBy('name')->get();
@@ -49,15 +49,7 @@ new class extends Component {
                                     @endif
                                 </div>
                             </div>
-                            @php
-                                $shopWorkload = $shop->workloadStatus();
-                                $shopWorkloadColor = match ($shopWorkload) {
-                                    'Busy' => 'amber',
-                                    'At capacity' => 'orange',
-                                    default => 'emerald',
-                                };
-                            @endphp
-                            <flux:badge :color="$shopWorkloadColor" size="sm" class="shrink-0">{{ $shopWorkload }}</flux:badge>
+                            <x-workload-badge :status="$shop->workloadStatus()" class="shrink-0" />
                         </div>
                         <div class="flex-1 space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
                             @forelse ($shop->services as $offering)

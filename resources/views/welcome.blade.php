@@ -15,9 +15,7 @@
     </head>
     <body class="pressqueue-landing font-sans antialiased selection:bg-blue-600 selection:text-white">
         <a href="#main-content" class="landing-skip">Skip to content</a>
-        <x-platform-header>
-            <a href="#pricing" class="inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-4">Shop plans</a>
-        </x-platform-header>
+        <x-platform-header />
         <main id="main-content" tabindex="-1" class="landing-page">
             <section id="start" aria-labelledby="hero-title" class="landing-section landing-hero">
                 <div class="landing-container landing-hero-grid" data-landing-reveal>

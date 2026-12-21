@@ -251,58 +251,17 @@ new class extends Component {
     @endphp
 
     <!-- Top Navigation Header -->
-    <header class="w-full pq-topbar sticky top-0 z-30">
-        <div class="max-w-6xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap gap-3 items-center justify-between">
-            <div class="flex items-center gap-3 min-w-0">
-                <span class="flex size-10 items-center justify-center rounded-xl border border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300 font-bold shrink-0">
-                    <flux:icon name="shopping-bag" class="size-5" />
-                </span>
-                <div class="min-w-0">
-                    <h1 class="text-base font-bold text-slate-900 dark:text-white tracking-tight truncate">{{ $shop ? $shop->name : 'PressQueue' }}</h1>
-                    <p class="text-[11px] text-slate-600 dark:text-slate-400 truncate">Order Online &amp; Track Real-Time Print Production</p>
-                </div>
-            </div>
-
-            <div class="flex items-center gap-2.5 shrink-0">
-                <a href="{{ route('shops.index') }}" wire:navigate class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 text-xs font-bold text-slate-700 dark:text-slate-300 hover:border-blue-600 hover:text-blue-700 dark:hover:text-blue-400 transition-colors">
-                    <flux:icon name="building-storefront" class="size-4" />
-                    <span>Find shops</span>
-                </a>
-                <livewire:notification-bell />
-                <x-theme-toggle />
-
-                <!-- Profile Settings Link -->
-                <a
-                    href="{{ route('profile.edit') }}"
-                    wire:navigate
-                    class="group flex items-center gap-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-600 dark:hover:border-blue-500/50 rounded-full py-1 px-3 transition-colors cursor-pointer"
-                >
-                    @if ($user?->avatarUrl())
-                        <img src="{{ $user->avatarUrl() }}" alt="{{ $user->name }}" class="size-6 rounded-full object-cover border border-blue-600/40" />
-                    @else
-                        <span class="size-6 rounded-full bg-slate-900 text-white dark:bg-blue-600 text-xs font-extrabold flex items-center justify-center">
-                            {{ $user?->initials() }}
-                        </span>
-                    @endif
-                    <span class="text-xs font-bold text-slate-800 dark:text-slate-200 group-hover:text-blue-700 dark:group-hover:text-blue-300 hidden sm:inline">{{ $user?->name }}</span>
-                    <flux:icon name="cog-6-tooth" class="size-3.5 text-slate-500 dark:text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-400" />
-                </a>
-
-                <!-- Log Out Button -->
-                <form method="POST" action="{{ route('logout') }}" class="inline-flex items-center">
-                    @csrf
-                    <button
-                        type="submit"
-                        title="Log Out"
-                        class="group flex items-center gap-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 hover:border-red-300 dark:hover:border-red-500/50 hover:bg-red-50 dark:hover:bg-red-500/10 text-red-700 dark:text-red-400 rounded-full py-1.5 px-3 transition-colors cursor-pointer"
-                    >
-                        <flux:icon name="arrow-right-start-on-rectangle" class="size-3.5" />
-                        <span class="text-xs font-bold hidden sm:inline">Log Out</span>
-                    </button>
-                </form>
-            </div>
-        </div>
-    </header>
+    <x-workspace-header
+        :title="$shop ? $shop->name : config('app.name', 'PressQueue')"
+        subtitle="Order Online & Track Real-Time Print Production"
+        icon="shopping-bag"
+    >
+        <a href="{{ route('shops.index') }}" wire:navigate class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 text-xs font-bold text-slate-700 dark:text-slate-300 hover:border-blue-600 hover:text-blue-700 dark:hover:text-blue-400 transition-colors">
+            <flux:icon name="building-storefront" class="size-4" />
+            <span>Find shops</span>
+        </a>
+        <x-user-header-controls :user="$user" />
+    </x-workspace-header>
 
     <!-- Main Content Container -->
     <main class="w-full max-w-6xl mx-auto px-4 sm:px-6 pt-6 space-y-8 relative z-20">

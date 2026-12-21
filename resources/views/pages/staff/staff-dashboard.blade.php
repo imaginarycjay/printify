@@ -722,71 +722,27 @@ new #[Title('Production Operations Hub')] class extends Component {
     @endphp
 
     <!-- Top Navigation Header -->
-    <header class="w-full pq-topbar sticky top-0 z-30 px-4 sm:px-8 py-3.5 flex items-center justify-between gap-3">
-        <!-- Brand & Hub Identity -->
-        <div class="flex items-center gap-3.5 min-w-0">
-            @if ($user?->isOwner())
-                <x-app-back-link :href="route('owner.dashboard')" label="App Launcher" :navigate="true" />
-            @endif
-            <span class="hidden sm:flex size-10 items-center justify-center rounded-xl border border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300 font-black shrink-0">
-                <flux:icon name="queue-list" class="size-5" />
-            </span>
-            <div class="min-w-0">
-                <h1 class="text-sm sm:text-base font-bold text-slate-900 dark:text-white tracking-tight truncate">
-                    Production Operations Hub
-                </h1>
-                <p class="text-[11px] text-slate-600 dark:text-slate-400 truncate">{{ $shop ? $shop->name : 'PressQueue' }} &bull; Digital Job Queue, Machine Scheduling & BOM Consumption</p>
-            </div>
-        </div>
+    <x-workspace-header
+        title="Production Operations Hub"
+        :subtitle="($shop ? $shop->name : 'PressQueue').' · Digital Job Queue, Machine Scheduling & BOM Consumption'"
+        icon="queue-list"
+        :back-url="$user?->isOwner() ? route('owner.dashboard') : null"
+        back-label="App Launcher"
+        :full-width="true"
+    >
+        <button
+            wire:click="openSpoilageModal"
+            class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-white dark:bg-slate-950 hover:bg-red-50 dark:hover:bg-red-500/10 text-slate-700 dark:text-slate-300 hover:text-red-700 dark:hover:text-red-400 border border-slate-300 dark:border-slate-800 hover:border-red-300 dark:hover:border-red-500/30 transition-colors flex items-center gap-1.5 shadow-sm cursor-pointer"
+        >
+            <flux:icon name="trash" class="size-3.5 text-red-600 dark:text-red-400" />
+            <span class="hidden sm:inline">Report Spoilage</span>
+        </button>
 
-        <!-- Quick Actions & User Navigation -->
-        <div class="flex items-center gap-2 sm:gap-2.5 shrink-0">
-            <button 
-                wire:click="openSpoilageModal"
-                class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-white dark:bg-slate-950 hover:bg-red-50 dark:hover:bg-red-500/10 text-slate-700 dark:text-slate-300 hover:text-red-700 dark:hover:text-red-400 border border-slate-300 dark:border-slate-800 hover:border-red-300 dark:hover:border-red-500/30 transition-colors flex items-center gap-1.5 shadow-sm cursor-pointer"
-            >
-                <flux:icon name="trash" class="size-3.5 text-red-600 dark:text-red-400" />
-                <span class="hidden sm:inline">Report Spoilage</span>
-            </button>
-
-            <!-- Notifications & Theme Toggle -->
-            <livewire:notification-bell />
-            <x-theme-toggle />
-
-            <!-- Profile Settings Link -->
-            <a
-                href="{{ route('profile.edit') }}"
-                wire:navigate
-                class="group flex items-center gap-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 hover:border-blue-600 dark:hover:border-blue-500/50 rounded-xl py-1 px-2.5 transition-colors cursor-pointer"
-                title="Account Profile Settings"
-            >
-                @if ($user?->avatarUrl())
-                    <img src="{{ $user->avatarUrl() }}" alt="{{ $user->name }}" class="size-6 rounded-full object-cover border border-blue-600/40" />
-                @else
-                    <span class="size-6 rounded-full bg-slate-900 text-white dark:bg-blue-600 text-[10px] font-black flex items-center justify-center">
-                        {{ $user?->initials() }}
-                    </span>
-                @endif
-                <div class="leading-tight hidden md:block text-left">
-                    <p class="text-xs font-bold text-slate-800 dark:text-slate-200 group-hover:text-blue-700 dark:group-hover:text-blue-400 transition-colors">{{ $user?->name }}</p>
-                    <p class="text-[9px] text-slate-500 uppercase font-semibold">{{ $user?->isOwner() ? 'Owner' : 'Floor Staff' }}</p>
-                </div>
-            </a>
-
-            <!-- Log Out Button -->
-            <form method="POST" action="{{ route('logout') }}" class="inline-flex items-center">
-                @csrf
-                <button 
-                    type="submit" 
-                    title="Log Out"
-                    class="p-2 sm:px-3 sm:py-1.5 rounded-xl text-xs font-bold bg-white dark:bg-slate-950 hover:bg-red-50 dark:hover:bg-red-500/10 text-red-700 dark:text-red-400 border border-slate-300 dark:border-slate-800 hover:border-red-300 dark:hover:border-red-500/30 transition-colors flex items-center gap-1.5 shadow-sm cursor-pointer"
-                >
-                    <flux:icon name="arrow-right-start-on-rectangle" class="size-3.5" />
-                    <span class="hidden sm:inline">Log Out</span>
-                </button>
-            </form>
-        </div>
-    </header>
+        <x-user-header-controls
+            :user="$user"
+            :profile-subtitle="$user?->isOwner() ? 'Owner' : 'Floor Staff'"
+        />
+    </x-workspace-header>
 
     <!-- Main Operations Hub Body -->
     <main class="flex-1 w-full px-4 sm:px-8 py-6 space-y-6 max-w-full">

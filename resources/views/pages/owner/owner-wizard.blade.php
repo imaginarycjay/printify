@@ -109,46 +109,37 @@ new class extends Component {
     }
 }; ?>
 
-<div class="pq-page flex flex-col justify-between p-4 sm:p-8">
+<div class="pq-page flex flex-col justify-between">
     @php
         $wizardShop = auth()->user()?->operationalShop();
     @endphp
 
     <!-- Wizard Header Bar -->
-    <header class="w-full max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-4 py-4 border-b border-slate-200 dark:border-slate-800">
-        <div class="flex items-center gap-3">
-            @if ($wizardShop?->is_setup_completed)
-                <x-app-back-link :href="route('owner.dashboard')" label="App Launcher" :navigate="true" />
-            @else
-                <span data-theme-keep class="flex size-10 items-center justify-center rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-700 dark:bg-slate-800">
-                    <x-app-logo-icon class="size-6" />
-                </span>
-            @endif
-            <div>
-                <h1 class="text-lg font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">{{ config('app.name', 'PressQueue') }}</h1>
-                <p class="text-xs text-blue-700 dark:text-blue-400 font-semibold">Shop Setup Wizard</p>
-            </div>
+    <x-workspace-header
+        :title="config('app.name', 'PressQueue')"
+        subtitle="Shop Setup Wizard"
+        subtitle-class="text-xs text-blue-700 dark:text-blue-400 font-semibold"
+        :show-brand-logo="! $wizardShop?->is_setup_completed"
+        :back-url="$wizardShop?->is_setup_completed ? route('owner.dashboard') : null"
+        back-label="App Launcher"
+        max-width="max-w-4xl"
+    >
+        <div class="flex items-center gap-2">
+            <span class="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold {{ $step === 1 ? 'bg-blue-600 text-white' : 'bg-white border border-slate-200 text-slate-600 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-400' }}">
+                <span class="size-4 rounded-full flex items-center justify-center text-[10px] font-extrabold {{ $step === 1 ? 'bg-white text-blue-700' : 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200' }}">1</span>
+                Shop Identity
+            </span>
+            <span class="text-slate-400 dark:text-slate-600">/</span>
+            <span class="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold {{ $step === 2 ? 'bg-blue-600 text-white' : 'bg-white border border-slate-200 text-slate-600 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-400' }}">
+                <span class="size-4 rounded-full flex items-center justify-center text-[10px] font-extrabold {{ $step === 2 ? 'bg-white text-blue-700' : 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200' }}">2</span>
+                Services Selection
+            </span>
         </div>
-
-        <!-- Step Indicator Pills & Theme Toggle -->
-        <div class="flex items-center gap-3">
-            <div class="flex items-center gap-2">
-                <span class="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold {{ $step === 1 ? 'bg-blue-600 text-white' : 'bg-white border border-slate-200 text-slate-600 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-400' }}">
-                    <span class="size-4 rounded-full flex items-center justify-center text-[10px] font-extrabold {{ $step === 1 ? 'bg-white text-blue-700' : 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200' }}">1</span>
-                    Shop Identity
-                </span>
-                <span class="text-slate-400 dark:text-slate-600">/</span>
-                <span class="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold {{ $step === 2 ? 'bg-blue-600 text-white' : 'bg-white border border-slate-200 text-slate-600 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-400' }}">
-                    <span class="size-4 rounded-full flex items-center justify-center text-[10px] font-extrabold {{ $step === 2 ? 'bg-white text-blue-700' : 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200' }}">2</span>
-                    Services Selection
-                </span>
-            </div>
-            <x-theme-toggle />
-        </div>
-    </header>
+        <x-theme-toggle />
+    </x-workspace-header>
 
     <!-- Main Wizard Card Body -->
-    <main class="w-full max-w-4xl mx-auto my-auto py-8">
+    <main class="w-full max-w-4xl mx-auto my-auto px-4 sm:px-6 py-8">
         <div class="pq-card p-6 sm:p-10">
             @if ($step === 1)
                 <!-- Step 1: Print Shop Identity -->

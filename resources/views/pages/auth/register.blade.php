@@ -1,22 +1,6 @@
 <x-layouts::auth :title="__('Create customer account')">
     <div class="flex flex-col gap-4">
-        <nav aria-label="{{ __('Account type') }}" data-theme-keep class="grid grid-cols-2 gap-1 rounded-xl border border-[var(--auth-border)] bg-[var(--auth-input-bg)] p-1">
-            <a
-                href="{{ route('register') }}"
-                aria-current="page"
-                data-theme-keep
-                class="flex min-h-9 items-center justify-center rounded-lg bg-white px-3 text-xs font-semibold text-slate-900 shadow-2xs dark:bg-slate-700/90 dark:text-white"
-            >
-                {{ __('Customer') }}
-            </a>
-            <a
-                href="{{ route('owner.register') }}"
-                data-theme-keep
-                class="flex min-h-9 items-center justify-center rounded-lg px-3 text-xs font-medium text-slate-600 transition-colors hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
-            >
-                {{ __('Print shop owner') }}
-            </a>
-        </nav>
+        <x-auth-account-type-switcher />
 
         <x-auth-header
             :title="__('Create your customer account')"
@@ -101,23 +85,20 @@
                 {{ __('Create customer account') }}
             </flux:button>
         </form>
+
+        <x-auth-social-buttons />
     </div>
 
     <x-slot:footer>
-        <div data-theme-keep class="space-y-1.5 text-center text-sm text-slate-600 dark:text-slate-300">
-            <p>
-                <span>{{ __('Already have an account?') }}</span>
-                <flux:link
-                    data-theme-keep
-                    class="ms-1 font-semibold !text-blue-700 hover:!text-blue-800 dark:!text-blue-400 dark:hover:!text-blue-300"
-                    :href="route('login')"
-                >
-                    {{ __('Sign in') }}
-                </flux:link>
-            </p>
-            <p data-theme-keep class="text-xs text-slate-500 dark:text-slate-400">
-                {{ __('Production staff join through an invitation from their shop owner.') }}
-            </p>
+        <div data-theme-keep class="text-center text-sm text-slate-600 dark:text-slate-300">
+            <span>{{ __('Already have an account?') }}</span>
+            <flux:link
+                data-theme-keep
+                class="ms-1 font-semibold !text-blue-700 hover:!text-blue-800 dark:!text-blue-400 dark:hover:!text-blue-300"
+                :href="route('login')"
+            >
+                {{ __('Sign in') }}
+            </flux:link>
         </div>
     </x-slot:footer>
 </x-layouts::auth>

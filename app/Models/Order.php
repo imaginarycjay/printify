@@ -279,7 +279,7 @@ class Order extends Model
 
         $key = $keys->first() ?? $this->service_key ?? 'printing_order';
 
-        return PrintServiceCatalog::find($key)['name'] ?? ucwords(str_replace('_', ' ', $key));
+        return PrintServiceCatalog::label($key);
     }
 
     /**

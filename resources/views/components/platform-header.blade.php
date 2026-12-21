@@ -9,16 +9,19 @@
 ])
 
 @php
+    $user = auth()->user();
+    $routeName = request()->route()?->getName();
     $resolvedTarget = ($backUrl === null && $autoBack)
-        ? \App\Support\Navigation::backTarget(auth()->user())
+        ? \App\Support\Navigation::backTarget($user)
         : null;
     $resolvedBackUrl = $backUrl ?? ($resolvedTarget['url'] ?? null);
     $resolvedBackLabel = $backLabel ?? ($resolvedTarget['label'] ?? ($resolvedBackUrl ? 'Back' : null));
     $resolvedBreadcrumbs = ! empty($breadcrumbs) ? $breadcrumbs : ($resolvedTarget['breadcrumbs'] ?? []);
     $resolvedBrandUrl = $brandUrl ?? route('home');
+    $navItems = \App\Support\Navigation::publicNavItems($user, $routeName, (bool) $resolvedBackUrl);
 @endphp
 
-<header {{ $attributes->class(['relative z-20 mx-auto flex w-full max-w-6xl flex-col gap-4 border-b border-slate-200 px-4 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between dark:border-slate-800']) }}>
+<header {{ $attributes->class(['pq-platform-header flex flex-col gap-4 py-4 lg:flex-row lg:items-center lg:justify-between']) }}>
     <div class="flex min-w-0 items-center gap-3">
         @if ($resolvedBackUrl)
             <x-app-back-link :href="$resolvedBackUrl" :label="$resolvedBackLabel ?? 'Back'" />
@@ -37,27 +40,44 @@
             <p class="truncate text-xs text-slate-600 dark:text-slate-400">{{ $subtitle }}</p>
         </div>
     </div>
+
     <nav aria-label="Main navigation" class="flex flex-wrap items-center gap-2 [&_a:focus-visible]:outline-2 [&_a:focus-visible]:outline-offset-4 [&_a:focus-visible]:outline-blue-700 [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-offset-4 [&_button:focus-visible]:outline-blue-700 dark:[&_a:focus-visible]:outline-blue-400 dark:[&_button:focus-visible]:outline-blue-400">
-        @if (! $resolvedBackUrl)
-            <a href="{{ route('shops.index') }}" data-theme-keep class="inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold text-slate-700 hover:bg-slate-200/70 data-current:bg-blue-50 data-current:text-blue-700 dark:text-slate-300 dark:hover:bg-slate-800 dark:data-current:bg-blue-950/60 dark:data-current:text-blue-400">
-                <flux:icon name="building-storefront" class="size-4" /> Find shops
+        @foreach ($navItems as $item)
+            @php
+                $itemClasses = match ($item['variant']) {
+                    'primary' => 'inline-flex min-h-11 items-center rounded-xl bg-blue-600 px-4 text-sm font-bold text-white transition-colors hover:bg-blue-700 dark:hover:bg-blue-500',
+                    'muted' => $item['current']
+                        ? 'inline-flex min-h-11 items-center rounded-xl bg-blue-50 px-3 text-sm font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-400'
+                        : 'inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-200/70 hover:text-blue-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-blue-400',
+                    default => $item['current']
+                        ? 'inline-flex min-h-11 items-center gap-2 rounded-xl bg-blue-50 px-3 text-sm font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-400'
+                        : 'inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800',
+                };
+            @endphp
+            <a
+                href="{{ $item['href'] }}"
+                data-theme-keep
+                @if ($item['current']) aria-current="page" data-current @endif
+                class="{{ $itemClasses }}"
+            >
+                @if ($item['icon'])
+                    <flux:icon :name="$item['icon']" class="size-4" />
+                @endif
+                {{ $item['label'] }}
             </a>
-        @endif
+        @endforeach
+
         {{ $slot }}
+
         @auth
-            @if (! $resolvedBackUrl)
-                <a href="{{ route('dashboard') }}" data-theme-keep class="inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold text-slate-700 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800">My dashboard</a>
-            @endif
-            <livewire:notification-bell />
-            <a href="{{ route('profile.edit') }}" data-theme-keep aria-label="Account settings" class="flex size-11 items-center justify-center rounded-full border border-slate-200 bg-white text-xs font-bold text-blue-700 hover:border-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-blue-400">{{ auth()->user()->initials() }}</a>
-            <form method="POST" action="{{ route('logout') }}">
-                @csrf
-                <button type="submit" aria-label="Log out" class="flex size-11 cursor-pointer items-center justify-center rounded-xl text-slate-500 hover:bg-rose-500/10 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400"><flux:icon name="arrow-right-start-on-rectangle" class="size-5" /></button>
-            </form>
-        @else
-            <a href="{{ route('owner.register') }}" data-theme-keep class="inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold text-slate-600 hover:text-blue-700 dark:text-slate-400 dark:hover:text-blue-400">Register a shop</a>
-            <a href="{{ route('login') }}" data-theme-keep class="inline-flex min-h-11 items-center rounded-xl bg-blue-600 px-4 text-sm font-bold text-white hover:bg-blue-700 dark:hover:bg-blue-500">Sign in</a>
+            <x-user-header-controls
+                :user="$user"
+                :show-theme-toggle="false"
+                :profile-compact="true"
+                :logout-compact="true"
+            />
         @endauth
+
         <x-theme-toggle class="size-11" />
     </nav>
 </header>

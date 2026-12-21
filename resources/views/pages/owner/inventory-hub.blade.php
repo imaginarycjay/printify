@@ -629,9 +629,7 @@ new class extends Component {
         <!-- Sidebar User Footer -->
         <div class="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 flex items-center justify-between">
             <div class="flex items-center gap-2 min-w-0">
-                <span class="size-6 rounded-full bg-slate-900 text-white dark:bg-blue-600 text-[10px] font-black flex items-center justify-center shrink-0">
-                    {{ $user?->initials() }}
-                </span>
+                <x-user-avatar :user="$user" size="sm" />
                 <span class="text-xs font-bold text-slate-800 dark:text-slate-300 truncate max-w-[120px]">{{ $user?->name }}</span>
             </div>
             <a href="{{ route('owner.dashboard') }}" wire:navigate class="text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 transition-colors" title="Back to Launcher">

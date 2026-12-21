@@ -203,39 +203,32 @@ new #[Title('Document Printing & Finishing Configuration')] class extends Compon
     @endphp
 
     <!-- Top Navigation Header -->
-    <header class="pq-topbar px-4 sm:px-8 py-3.5 flex flex-wrap gap-3 items-center justify-between">
-        <div class="flex items-center gap-3 min-w-0">
-            <x-app-back-link :href="route('owner.dashboard')" label="App Launcher" :navigate="true" />
-            <span class="hidden sm:flex size-10 shrink-0 items-center justify-center rounded-xl border border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300">
-                <flux:icon name="document-text" class="size-5" />
-            </span>
-            <div class="min-w-0">
-                <h1 class="truncate text-sm sm:text-base font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
-                    Document Printing &amp; Ring Binding
-                </h1>
-                <p class="truncate text-xs text-slate-600 dark:text-slate-400">{{ $shop ? $shop->name : 'PressQueue' }} &bull; Page Rates, Duplex Rules, Finishing Options &amp; BOM Recipes</p>
-            </div>
-        </div>
+    <x-workspace-header
+        title="Document Printing & Ring Binding"
+        :subtitle="($shop ? $shop->name : 'PressQueue').' · Page Rates, Duplex Rules, Finishing Options & BOM Recipes'"
+        icon="document-text"
+        icon-classes="border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300"
+        :back-url="route('owner.dashboard')"
+        back-label="App Launcher"
+        :full-width="true"
+    >
+        <a href="{{ route('owner.platform') }}#availability" wire:navigate class="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:border-blue-600 hover:text-slate-950 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-blue-400 dark:hover:text-white transition-colors">
+            <flux:icon name="signal" class="size-4" /> Availability
+        </a>
+        <a href="{{ route('owner.inventory-hub', ['from' => 'document-printing']) }}" wire:navigate class="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:border-blue-600 hover:text-slate-950 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-blue-400 dark:hover:text-white transition-colors">
+            <flux:icon name="archive-box" class="size-4" /> Inventory
+        </a>
+        <x-theme-toggle />
 
-        <div class="flex flex-wrap items-center gap-2">
-            <a href="{{ route('owner.platform') }}#availability" wire:navigate class="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:border-blue-600 hover:text-slate-950 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-blue-400 dark:hover:text-white transition-colors">
-                <flux:icon name="signal" class="size-4" /> Availability
-            </a>
-            <a href="{{ route('owner.inventory-hub', ['from' => 'document-printing']) }}" wire:navigate class="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:border-blue-600 hover:text-slate-950 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-blue-400 dark:hover:text-white transition-colors">
-                <flux:icon name="archive-box" class="size-4" /> Inventory
-            </a>
-            <x-theme-toggle />
-
-            <button
-                type="button"
-                wire:click="saveSettings"
-                class="min-h-10 px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white transition-colors cursor-pointer inline-flex items-center gap-1.5 dark:hover:bg-blue-500"
-            >
-                <flux:icon name="check" class="size-3.5" />
-                <span>Save Rates</span>
-            </button>
-        </div>
-    </header>
+        <button
+            type="button"
+            wire:click="saveSettings"
+            class="min-h-10 px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white transition-colors cursor-pointer inline-flex items-center gap-1.5 dark:hover:bg-blue-500"
+        >
+            <flux:icon name="check" class="size-3.5" />
+            <span>Save Rates</span>
+        </button>
+    </x-workspace-header>
 
     <!-- Main Config Body -->
     <main class="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-8 py-8 space-y-6">

@@ -231,6 +231,14 @@ test('registration screens share a bidirectional customer and shop owner switche
 
         expect($xpath->evaluate('count(//a[@*[name()="wire:navigate"]])'))->toBe(0.0);
     }
+
+    $this->get(route('register'))
+        ->assertOk()
+        ->assertDontSee('Production staff join through an invitation from their shop owner.');
+
+    $this->get(route('owner.register'))
+        ->assertOk()
+        ->assertSee('Production staff join through an invitation from their shop owner.');
 });
 
 test('auth header links directly to home and shop directory while guest header labels shop registration', function () {
@@ -249,4 +257,48 @@ test('auth header links directly to home and shop directory while guest header l
     $homeXpath = new DOMXPath($homeDocument);
 
     expect(trim($homeXpath->evaluate('string(//header//a[@href="'.route('owner.register').'"])')))->toBe('Register a shop');
+});
+
+test('public and auth pages share the exact dynamic home navbar without duplicated headers', function () {
+    $routes = [
+        'home' => '#pricing',
+        'shops.index' => route('home').'#pricing',
+        'login' => route('home').'#pricing',
+        'register' => route('home').'#pricing',
+        'owner.register' => route('home').'#pricing',
+    ];
+
+    foreach ($routes as $routeName => $expectedPlansHref) {
+        $response = $this->get(route($routeName))
+            ->assertOk()
+            ->assertSee('Find a shop. Make it print.')
+            ->assertDontSee('Print shop platform')
+            ->assertDontSee('Browse shops');
+
+        $document = new DOMDocument;
+        @$document->loadHTML($response->getContent());
+        $xpath = new DOMXPath($document);
+
+        expect($xpath->evaluate('count(//header)'))->toBe(1.0)
+            ->and($xpath->evaluate('count(//header//a[@href="'.route('home').'"])'))->toBe(1.0)
+            ->and(trim($xpath->evaluate('string(//header//a[@href="'.route('shops.index').'"])')))->toBe('Find shops')
+            ->and(trim($xpath->evaluate('string(//header//a[@href="'.$expectedPlansHref.'"])')))->toBe('Shop plans')
+            ->and(trim($xpath->evaluate('string(//header//a[@href="'.route('owner.register').'"])')))->toBe('Register a shop')
+            ->and(trim($xpath->evaluate('string(//header//a[@href="'.route('login').'"])')))->toBe('Sign in');
+    }
+
+    $shopsDom = new DOMDocument;
+    @$shopsDom->loadHTML($this->get(route('shops.index'))->getContent());
+    $shopsXpath = new DOMXPath($shopsDom);
+    expect($shopsXpath->evaluate('string(//header//a[@href="'.route('shops.index').'"]/@aria-current)'))->toBe('page');
+
+    $ownerRegDom = new DOMDocument;
+    @$ownerRegDom->loadHTML($this->get(route('owner.register'))->getContent());
+    $ownerRegXpath = new DOMXPath($ownerRegDom);
+    expect($ownerRegXpath->evaluate('string(//header//a[@href="'.route('owner.register').'"]/@aria-current)'))->toBe('page');
+
+    $loginDom = new DOMDocument;
+    @$loginDom->loadHTML($this->get(route('login'))->getContent());
+    $loginXpath = new DOMXPath($loginDom);
+    expect($loginXpath->evaluate('string(//header//a[@href="'.route('login').'"]/@aria-current)'))->toBe('page');
 });

@@ -438,6 +438,19 @@ new class extends Component {
         $colorTotal = $this->test_fulfillment_type === 'cover_only' ? 0.0 : ($this->test_color_pages * $this->page_price_color);
         $rushFeeTotal = $this->test_is_rush ? $this->rush_fee : 0.0;
         $estimatedTotalPrice = $baseSelected + $bwTotal + $colorTotal + $rushFeeTotal;
+
+        $thesisTabs = [
+            ['key' => 'pricing', 'label' => '1. Pricing & General Setup', 'mobileLabel' => '1. Pricing & Setup', 'icon' => 'currency-dollar'],
+            ['key' => 'variants', 'label' => '2. Product Variants', 'mobileLabel' => '2. Product Variants', 'icon' => 'swatch'],
+            ['key' => 'bom', 'label' => '3. BOM & Inventory Link', 'mobileLabel' => '3. BOM & Inventory Link', 'icon' => 'cube'],
+            ['key' => 'production', 'label' => '4. Production & Scheduling', 'mobileLabel' => '4. Production Limits', 'icon' => 'clock'],
+            ['key' => 'customer_form', 'label' => '5. Customer Form Rules', 'mobileLabel' => '5. Customer Form Rules', 'icon' => 'document-text'],
+        ];
+
+        $systemAppLinks = [
+            ['href' => route('owner.dashboard'), 'label' => 'App Launcher Hub', 'mobileLabel' => 'App Launcher', 'icon' => 'squares-2x2', 'iconClass' => 'text-slate-500'],
+            ['href' => route('owner.inventory-hub', ['from' => 'thesis-binding']), 'label' => 'Central Inventory Hub', 'mobileLabel' => 'Inventory Hub', 'icon' => 'archive-box', 'iconClass' => 'text-emerald-700 dark:text-emerald-400'],
+        ];
     @endphp
 
     <!-- DESKTOP SIDEBAR -->
@@ -486,50 +499,16 @@ new class extends Component {
                 </span>
 
                 <nav class="space-y-1">
-                    <button
-                        type="button"
-                        wire:click="setTab('pricing')"
-                        class="w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold transition-colors flex items-center gap-3 cursor-pointer {{ $active_tab === 'pricing' ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800' }}"
-                    >
-                        <flux:icon name="currency-dollar" class="size-4 shrink-0" />
-                        <span>1. Pricing &amp; General Setup</span>
-                    </button>
-
-                    <button
-                        type="button"
-                        wire:click="setTab('variants')"
-                        class="w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold transition-colors flex items-center gap-3 cursor-pointer {{ $active_tab === 'variants' ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800' }}"
-                    >
-                        <flux:icon name="swatch" class="size-4 shrink-0" />
-                        <span>2. Product Variants</span>
-                    </button>
-
-                    <button
-                        type="button"
-                        wire:click="setTab('bom')"
-                        class="w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold transition-colors flex items-center gap-3 cursor-pointer {{ $active_tab === 'bom' ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800' }}"
-                    >
-                        <flux:icon name="cube" class="size-4 shrink-0" />
-                        <span>3. BOM &amp; Inventory Link</span>
-                    </button>
-
-                    <button
-                        type="button"
-                        wire:click="setTab('production')"
-                        class="w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold transition-colors flex items-center gap-3 cursor-pointer {{ $active_tab === 'production' ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800' }}"
-                    >
-                        <flux:icon name="clock" class="size-4 shrink-0" />
-                        <span>4. Production &amp; Scheduling</span>
-                    </button>
-
-                    <button
-                        type="button"
-                        wire:click="setTab('customer_form')"
-                        class="w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold transition-colors flex items-center gap-3 cursor-pointer {{ $active_tab === 'customer_form' ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800' }}"
-                    >
-                        <flux:icon name="document-text" class="size-4 shrink-0" />
-                        <span>5. Customer Form Rules</span>
-                    </button>
+                    @foreach ($thesisTabs as $tab)
+                        <button
+                            type="button"
+                            wire:click="setTab('{{ $tab['key'] }}')"
+                            class="w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold transition-colors flex items-center gap-3 cursor-pointer {{ $active_tab === $tab['key'] ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800' }}"
+                        >
+                            <flux:icon :name="$tab['icon']" class="size-4 shrink-0" />
+                            <span>{{ $tab['label'] }}</span>
+                        </button>
+                    @endforeach
                 </nav>
             </div>
 
@@ -541,15 +520,12 @@ new class extends Component {
                 </span>
 
                 <nav class="space-y-1">
-                    <a href="{{ route('owner.dashboard') }}" wire:navigate class="flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
-                        <flux:icon name="squares-2x2" class="size-4 text-slate-500" />
-                        <span>App Launcher Hub</span>
-                    </a>
-
-                    <a href="{{ route('owner.inventory-hub', ['from' => 'thesis-binding']) }}" wire:navigate class="flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
-                        <flux:icon name="archive-box" class="size-4 text-emerald-700 dark:text-emerald-400" />
-                        <span>Central Inventory Hub</span>
-                    </a>
+                    @foreach ($systemAppLinks as $appLink)
+                        <a href="{{ $appLink['href'] }}" wire:navigate class="flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+                            <flux:icon :name="$appLink['icon']" class="size-4 {{ $appLink['iconClass'] }}" />
+                            <span>{{ $appLink['label'] }}</span>
+                        </a>
+                    @endforeach
                 </nav>
             </div>
         </div>
@@ -557,13 +533,7 @@ new class extends Component {
         <!-- Sidebar Bottom User Badge -->
         <div class="border-t border-slate-200 dark:border-slate-800 pt-4 flex items-center justify-between">
             <div class="flex items-center gap-2.5 min-w-0">
-                @if ($user?->avatarUrl())
-                    <img src="{{ $user->avatarUrl() }}" alt="{{ $user->name }}" class="size-8 rounded-full object-cover border border-blue-600/40" />
-                @else
-                    <span data-theme-keep class="size-8 shrink-0 rounded-full bg-slate-900 text-white dark:bg-blue-600 text-xs font-extrabold flex items-center justify-center">
-                        {{ $user?->initials() }}
-                    </span>
-                @endif
+                <x-user-avatar :user="$user" size="lg" />
                 <div class="grid leading-tight min-w-0">
                     <span class="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">{{ $user?->name }}</span>
                     <span class="text-[11px] text-slate-500 dark:text-slate-400">Shop Owner</span>
@@ -605,25 +575,24 @@ new class extends Component {
                     <div class="space-y-2">
                         <span class="text-[10px] font-extrabold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Module Tools</span>
                         <nav class="space-y-1">
-                            <button type="button" wire:click="setTab('pricing')" class="w-full text-left px-3 py-2 rounded-xl text-xs font-bold {{ $active_tab === 'pricing' ? 'bg-blue-600 text-white' : 'text-slate-700 dark:text-slate-300' }}">1. Pricing &amp; Setup</button>
-                            <button type="button" wire:click="setTab('variants')" class="w-full text-left px-3 py-2 rounded-xl text-xs font-bold {{ $active_tab === 'variants' ? 'bg-blue-600 text-white' : 'text-slate-700 dark:text-slate-300' }}">2. Product Variants</button>
-                            <button type="button" wire:click="setTab('bom')" class="w-full text-left px-3 py-2 rounded-xl text-xs font-bold {{ $active_tab === 'bom' ? 'bg-blue-600 text-white' : 'text-slate-700 dark:text-slate-300' }}">3. BOM &amp; Inventory Link</button>
-                            <button type="button" wire:click="setTab('production')" class="w-full text-left px-3 py-2 rounded-xl text-xs font-bold {{ $active_tab === 'production' ? 'bg-blue-600 text-white' : 'text-slate-700 dark:text-slate-300' }}">4. Production Limits</button>
-                            <button type="button" wire:click="setTab('customer_form')" class="w-full text-left px-3 py-2 rounded-xl text-xs font-bold {{ $active_tab === 'customer_form' ? 'bg-blue-600 text-white' : 'text-slate-700 dark:text-slate-300' }}">5. Customer Form Rules</button>
+                            @foreach ($thesisTabs as $tab)
+                                <button type="button" wire:click="setTab('{{ $tab['key'] }}')" class="w-full text-left px-3 py-2 rounded-xl text-xs font-bold {{ $active_tab === $tab['key'] ? 'bg-blue-600 text-white' : 'text-slate-700 dark:text-slate-300' }}">{{ $tab['mobileLabel'] }}</button>
+                            @endforeach
                         </nav>
                     </div>
 
                     <div class="space-y-2 border-t border-slate-200 dark:border-slate-800 pt-4">
                         <span class="text-[10px] font-extrabold text-slate-500 dark:text-slate-400 uppercase tracking-wider">System Apps</span>
                         <nav class="space-y-1">
-                            <a href="{{ route('owner.dashboard') }}" wire:navigate class="block px-3 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300">App Launcher</a>
-                            <a href="{{ route('owner.inventory-hub', ['from' => 'thesis-binding']) }}" wire:navigate class="block px-3 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300">Inventory Hub</a>
+                            @foreach ($systemAppLinks as $appLink)
+                                <a href="{{ $appLink['href'] }}" wire:navigate class="block px-3 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300">{{ $appLink['mobileLabel'] }}</a>
+                            @endforeach
                         </nav>
                     </div>
                 </div>
 
                 <div class="border-t border-slate-200 dark:border-slate-800 pt-3 flex items-center gap-2">
-                    <span data-theme-keep class="size-7 rounded-full bg-slate-900 text-white dark:bg-blue-600 text-xs font-bold flex items-center justify-center">{{ $user?->initials() }}</span>
+                    <x-user-avatar :user="$user" size="md" />
                     <span class="text-xs font-bold text-slate-900 dark:text-slate-100">{{ $user?->name }}</span>
                 </div>
             </div>

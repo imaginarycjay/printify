@@ -298,8 +298,7 @@
                 @foreach ($order->items as $idx => $item)
                     @php
                         $serviceKey = $item->resolvedServiceKey();
-                        $serviceMeta = \App\Services\PrintServiceCatalog::find($serviceKey);
-                        $serviceName = $serviceMeta['name'] ?? ucwords(str_replace('_', ' ', $serviceKey));
+                        $serviceName = \App\Services\PrintServiceCatalog::label($serviceKey);
                     @endphp
                     <tr>
                         <td>{{ $idx + 1 }}</td>

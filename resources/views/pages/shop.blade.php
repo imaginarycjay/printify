@@ -19,7 +19,7 @@ new class extends Component {
 }; ?>
 
 @php
-    $shop = App\Models\PrintShop::where('approval_status', 'approved')->where('is_setup_completed', true)
+    $shop = App\Models\PrintShop::publiclyListed()
         ->with(['services', 'thesisBindingConfig'])->findOrFail($this->shopId);
     $documentConfig = App\Models\DocumentPrintingConfig::where('print_shop_id', $shop->id)->first();
 @endphp
@@ -31,15 +31,7 @@ new class extends Component {
         <section class="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 sm:p-8 shadow-xs dark:border-slate-800 dark:bg-slate-900">
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <span class="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400"><flux:icon name="building-storefront" class="size-4" /> Print shop</span>
-                @php
-                    $shopWorkload = $shop->workloadStatus();
-                    $shopWorkloadColor = match ($shopWorkload) {
-                        'Busy' => 'amber',
-                        'At capacity' => 'orange',
-                        default => 'emerald',
-                    };
-                @endphp
-                <flux:badge :color="$shopWorkloadColor" size="sm" icon="signal">{{ $shopWorkload }}</flux:badge>
+                <x-workload-badge :status="$shop->workloadStatus()" icon="signal" />
             </div>
             <h1 class="break-words text-3xl font-extrabold tracking-tight sm:text-4xl">{{ $shop->name }}</h1>
             <p class="max-w-2xl whitespace-pre-line text-sm leading-relaxed text-slate-600 dark:text-slate-400">{{ $shop->getAttribute('description') ?: 'Choose a service below to customize your printing order.' }}</p>

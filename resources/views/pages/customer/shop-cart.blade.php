@@ -113,9 +113,7 @@ new #[Title('Multi-Item Cart & Checkout')] class extends Component {
 
     public function selectedShop(): PrintShop
     {
-        return PrintShop::where('approval_status', PrintShop::STATUS_APPROVED)
-            ->where('is_setup_completed', true)
-            ->findOrFail($this->shopId);
+        return PrintShop::findPubliclyListedOrFail($this->shopId);
     }
 
     public function mount(int $shop): void
@@ -413,24 +411,19 @@ new #[Title('Multi-Item Cart & Checkout')] class extends Component {
             : null;
     @endphp
 
-    <header class="w-full pq-topbar sticky top-0 z-30">
-        <div class="max-w-6xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-4">
-            <div class="flex items-center gap-3 min-w-0">
-                <x-app-back-link :href="route('shops.show', $shop->id)" :label="$shop->name" :navigate="true" />
-                <div class="min-w-0">
-                    <h1 class="text-sm sm:text-base font-bold text-slate-900 dark:text-white tracking-tight truncate">{{ $shop->name }} — Unified Cart &amp; Checkout</h1>
-                    <p class="text-[11px] text-slate-600 dark:text-slate-400 truncate">Combine thesis binding and document printing into one tracked order with atomic stock reservation.</p>
-                </div>
-            </div>
-
-            <div class="flex items-center gap-2 text-xs font-bold shrink-0">
-                <span class="px-2.5 py-1 rounded-full tabular-nums {{ $step === 1 ? 'bg-blue-600 text-white font-black' : 'bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-800' }}">1. Build Cart</span>
-                <span class="px-2.5 py-1 rounded-full tabular-nums {{ $step === 2 ? 'bg-blue-600 text-white font-black' : 'bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-800' }}">2. Pay &amp; Verify</span>
-                <span class="px-2.5 py-1 rounded-full tabular-nums {{ $step === 3 ? 'bg-emerald-600 text-white font-black' : 'bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-800' }}">3. Receipt</span>
-                <x-theme-toggle />
-            </div>
+    <x-workspace-header
+        :title="$shop->name.' — Unified Cart & Checkout'"
+        subtitle="Combine thesis binding and document printing into one tracked order with atomic stock reservation."
+        :back-url="route('shops.show', $shop->id)"
+        :back-label="$shop->name"
+    >
+        <div class="flex items-center gap-2 text-xs font-bold">
+            <span class="px-2.5 py-1 rounded-full tabular-nums {{ $step === 1 ? 'bg-blue-600 text-white font-black' : 'bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-800' }}">1. Build Cart</span>
+            <span class="px-2.5 py-1 rounded-full tabular-nums {{ $step === 2 ? 'bg-blue-600 text-white font-black' : 'bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-800' }}">2. Pay &amp; Verify</span>
+            <span class="px-2.5 py-1 rounded-full tabular-nums {{ $step === 3 ? 'bg-emerald-600 text-white font-black' : 'bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-800' }}">3. Receipt</span>
         </div>
-    </header>
+        <x-theme-toggle />
+    </x-workspace-header>
 
     <main class="w-full max-w-6xl mx-auto px-4 sm:px-6 pt-8 relative z-20">
         @if ($step === 1)

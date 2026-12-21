@@ -196,7 +196,7 @@ class SalesAnalyticsService
                 'service_key' => (string) $key,
                 'name' => (string) $key === 'mixed_services'
                     ? 'Mixed Services'
-                    : (PrintServiceCatalog::find((string) $key)['name'] ?? ucwords(str_replace('_', ' ', (string) $key))),
+                    : PrintServiceCatalog::label((string) $key),
                 'count' => $group->count(),
                 'percentage' => round(($group->count() / $totalOrders) * 100, 1),
             ])

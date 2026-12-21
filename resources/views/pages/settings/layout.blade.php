@@ -2,6 +2,7 @@
     $user = auth()->user();
     $workspace = \App\Support\Navigation::workspaceHome($user);
     $roleBadge = \App\Support\Navigation::roleLabel($user);
+    $settingsNavItems = \App\Support\Navigation::settingsNavItems();
 @endphp
 
 <div class="pq-page flex flex-col md:flex-row">
@@ -29,50 +30,24 @@
                 </span>
 
                 <nav aria-label="Settings navigation" class="space-y-1">
-                    <a
-                        href="{{ route('profile.edit') }}"
-                        wire:navigate
-                        data-theme-keep
-                        @if (request()->routeIs('profile.edit')) aria-current="page" @endif
-                        class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {{ request()->routeIs('profile.edit') ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white' }}"
-                    >
-                        <flux:icon name="user" class="size-4 shrink-0 {{ request()->routeIs('profile.edit') ? 'text-white' : 'text-blue-600 dark:text-blue-400' }}" />
-                        <span>Profile Information</span>
-                    </a>
-
-                    <a
-                        href="{{ route('security.edit') }}"
-                        wire:navigate
-                        data-theme-keep
-                        @if (request()->routeIs('security.edit')) aria-current="page" @endif
-                        class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {{ request()->routeIs('security.edit') ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white' }}"
-                    >
-                        <flux:icon name="lock-closed" class="size-4 shrink-0 {{ request()->routeIs('security.edit') ? 'text-white' : 'text-blue-600 dark:text-blue-400' }}" />
-                        <span>Password &amp; Security</span>
-                    </a>
-
-                    <a
-                        href="{{ route('appearance.edit') }}"
-                        wire:navigate
-                        data-theme-keep
-                        @if (request()->routeIs('appearance.edit')) aria-current="page" @endif
-                        class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {{ request()->routeIs('appearance.edit') ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white' }}"
-                    >
-                        <flux:icon name="swatch" class="size-4 shrink-0 {{ request()->routeIs('appearance.edit') ? 'text-white' : 'text-blue-600 dark:text-blue-400' }}" />
-                        <span>Appearance</span>
-                    </a>
+                    @foreach ($settingsNavItems as $item)
+                        <a
+                            href="{{ $item['href'] }}"
+                            wire:navigate
+                            data-theme-keep
+                            @if ($item['current']) aria-current="page" @endif
+                            class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {{ $item['current'] ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white' }}"
+                        >
+                            <flux:icon :name="$item['icon']" class="size-4 shrink-0 {{ $item['current'] ? 'text-white' : 'text-blue-600 dark:text-blue-400' }}" />
+                            <span>{{ $item['label'] }}</span>
+                        </a>
+                    @endforeach
                 </nav>
             </div>
         </div>
 
         <div class="border-t border-slate-200 pt-4 flex items-center gap-2.5 dark:border-slate-800">
-            @if ($user?->avatarUrl())
-                <img src="{{ $user->avatarUrl() }}" alt="{{ $user->name }}" class="size-8 rounded-full object-cover border border-blue-600/40" />
-            @else
-                <span data-theme-keep class="size-8 shrink-0 rounded-full bg-slate-900 text-white dark:bg-blue-600 text-xs font-extrabold flex items-center justify-center">
-                    {{ $user?->initials() }}
-                </span>
-            @endif
+            <x-user-avatar :user="$user" size="lg" />
             <div class="min-w-0 leading-tight">
                 <p class="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">{{ $user?->name }}</p>
                 <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">{{ $user?->email }}</p>
@@ -98,9 +73,17 @@
 
         <!-- Mobile Settings Tabs -->
         <nav aria-label="Mobile settings navigation" class="flex flex-wrap gap-2 md:hidden">
-            <a href="{{ route('profile.edit') }}" wire:navigate data-theme-keep class="inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold {{ request()->routeIs('profile.edit') ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-200 bg-white text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300' }}">Profile</a>
-            <a href="{{ route('security.edit') }}" wire:navigate data-theme-keep class="inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold {{ request()->routeIs('security.edit') ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-200 bg-white text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300' }}">Security</a>
-            <a href="{{ route('appearance.edit') }}" wire:navigate data-theme-keep class="inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold {{ request()->routeIs('appearance.edit') ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-200 bg-white text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300' }}">Appearance</a>
+            @foreach ($settingsNavItems as $item)
+                <a
+                    href="{{ $item['href'] }}"
+                    wire:navigate
+                    data-theme-keep
+                    @if ($item['current']) aria-current="page" @endif
+                    class="inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold {{ $item['current'] ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-200 bg-white text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300' }}"
+                >
+                    {{ $item['mobileLabel'] }}
+                </a>
+            @endforeach
         </nav>
 
         <div class="pq-card p-6 sm:p-8">
