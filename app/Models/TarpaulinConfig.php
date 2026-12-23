@@ -132,7 +132,7 @@ class TarpaulinConfig extends Model
     public function findMaterial(string $key): ?array
     {
         foreach ($this->resolvedMaterials() as $material) {
-            if (($material['key'] ?? '') === $key) {
+            if ($material['key'] === $key) {
                 return $material;
             }
         }

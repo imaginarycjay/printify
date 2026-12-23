@@ -26,7 +26,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string $paper_size
  * @property int $copies_count
  * @property array<string, mixed>|null $custom_fields_data
- * @property array<int, array{id: int, name: string, price: float, qty: int}>|null $selected_addons
+ * @property array<int, array{id: int, name: string, price: float, qty: int, catalog_addon_id?: int, inventory_item_id?: int|null}>|null $selected_addons
  * @property string|null $document_file_path
  * @property string|null $document_original_name
  * @property int|null $document_file_size_bytes
@@ -197,10 +197,10 @@ class OrderItem extends Model
         if ($this->isCustomProduct()) {
             $productName = is_string($this->specifications['product_name'] ?? null)
                 ? $this->specifications['product_name']
-                : ($this->catalogProduct?->name ?? 'Custom Print Product');
+                : ($this->catalogProduct instanceof CatalogProduct ? $this->catalogProduct->name : 'Custom Print Product');
             $variantName = is_string($this->specifications['variant_name'] ?? null)
                 ? $this->specifications['variant_name']
-                : ($this->catalogProductVariant?->name ?? null);
+                : ($this->catalogProductVariant instanceof CatalogProductVariant ? $this->catalogProductVariant->name : null);
 
             return $variantName ? "{$productName} - {$variantName}" : $productName;
         }
