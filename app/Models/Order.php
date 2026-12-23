@@ -16,12 +16,16 @@ use Illuminate\Support\Str;
  * @property string|null $tracking_code
  * @property int $print_shop_id
  * @property int $customer_id
+ * @property string|null $walk_in_customer_name
+ * @property string|null $walk_in_customer_contact
  * @property string|null $service_key
+ * @property string $order_source
  * @property string $order_status
  * @property string $payment_status
  * @property string $payment_option
  * @property float $subtotal_amount
  * @property float $rush_fee_amount
+ * @property float $discount_amount
  * @property float $total_amount
  * @property float $amount_paid
  * @property float $balance_due
@@ -49,12 +53,16 @@ use Illuminate\Support\Str;
     'tracking_code',
     'print_shop_id',
     'customer_id',
+    'walk_in_customer_name',
+    'walk_in_customer_contact',
     'service_key',
+    'order_source',
     'order_status',
     'payment_status',
     'payment_option',
     'subtotal_amount',
     'rush_fee_amount',
+    'discount_amount',
     'total_amount',
     'amount_paid',
     'balance_due',
@@ -136,6 +144,23 @@ class Order extends Model
 
     public const REFUND_SETTLED = 'settled';
 
+    // Order Sources
+    public const SOURCE_ONLINE = 'online';
+
+    public const SOURCE_WALK_IN_POS = 'walk_in_pos';
+
+    /**
+     * Resolve the human-readable customer label for online or walk-in counter orders.
+     */
+    public function displayCustomerName(): string
+    {
+        if (is_string($this->walk_in_customer_name) && trim($this->walk_in_customer_name) !== '') {
+            return trim($this->walk_in_customer_name);
+        }
+
+        return $this->customer->name ?? 'Walk-In Customer';
+    }
+
     /**
      * Get the attributes that should be cast.
      *
@@ -146,6 +171,7 @@ class Order extends Model
         return [
             'subtotal_amount' => 'float',
             'rush_fee_amount' => 'float',
+            'discount_amount' => 'float',
             'total_amount' => 'float',
             'amount_paid' => 'float',
             'balance_due' => 'float',

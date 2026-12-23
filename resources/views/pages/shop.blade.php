@@ -50,6 +50,20 @@ new class extends Component {
                     </a>
                 @endif
             </div>
+            @php
+                $paymentChannels = $shop->activePaymentChannels();
+            @endphp
+            @if ($paymentChannels !== [])
+                <div class="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+                    <span class="text-xs font-bold text-slate-500 dark:text-slate-400">Accepted Payments:</span>
+                    @foreach ($paymentChannels as $channel)
+                        <span class="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                            <flux:icon name="credit-card" class="size-3.5 text-blue-600 dark:text-blue-400" />
+                            <span>{{ $channel['label'] }}</span>
+                        </span>
+                    @endforeach
+                </div>
+            @endif
         </section>
         <section wire:poll.30s.visible class="space-y-5">
             <div class="flex flex-wrap items-center justify-between gap-4">

@@ -414,7 +414,7 @@ new class extends Component {
     }
 }; ?>
 
-<div class="pq-page flex flex-col md:flex-row md:h-screen md:overflow-hidden">
+<div class="pq-page flex flex-col justify-between">
     @php
         $user = auth()->user();
         $shop = $user?->printShop;
@@ -446,164 +446,56 @@ new class extends Component {
             ['key' => 'production', 'label' => '4. Production & Scheduling', 'mobileLabel' => '4. Production Limits', 'icon' => 'clock'],
             ['key' => 'customer_form', 'label' => '5. Customer Form Rules', 'mobileLabel' => '5. Customer Form Rules', 'icon' => 'document-text'],
         ];
-
-        $systemAppLinks = [
-            ['href' => route('owner.dashboard'), 'label' => 'App Launcher Hub', 'mobileLabel' => 'App Launcher', 'icon' => 'squares-2x2', 'iconClass' => 'text-slate-500'],
-            ['href' => route('owner.inventory-hub', ['from' => 'thesis-binding']), 'label' => 'Central Inventory Hub', 'mobileLabel' => 'Inventory Hub', 'icon' => 'archive-box', 'iconClass' => 'text-emerald-700 dark:text-emerald-400'],
-        ];
     @endphp
 
-    <!-- DESKTOP SIDEBAR -->
-    <aside class="hidden md:flex flex-col w-72 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 p-5 justify-between shrink-0 h-screen overflow-y-auto no-scrollbar z-30 space-y-6">
-        <div class="space-y-6">
-            <div class="space-y-4 border-b border-slate-200 dark:border-slate-800 pb-4">
-                <div class="flex items-center justify-between gap-2">
-                    <x-app-back-link :href="route('owner.dashboard')" label="App Launcher" :navigate="true" class="flex-1 justify-start" />
-                    <x-theme-toggle class="shrink-0" />
-                </div>
-
-                <div class="flex items-center gap-3">
-                    <span class="flex size-10 shrink-0 items-center justify-center rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300">
-                        <flux:icon name="book-open" class="size-5" />
-                    </span>
-                    <div class="min-w-0">
-                        <h2 class="text-sm font-extrabold text-slate-900 dark:text-slate-100 leading-tight truncate">{{ $shop ? $shop->name : 'Print Shop' }}</h2>
-                        <span class="text-xs font-semibold text-indigo-700 dark:text-indigo-400">Thesis Binding App</span>
-                    </div>
-                </div>
-
-                <!-- Service Status Indicator Switch -->
-                <div class="pq-well flex items-center justify-between p-2.5">
-                    <div class="flex items-center gap-2">
-                        <span class="size-2 rounded-full {{ $is_active ? 'bg-emerald-600 dark:bg-emerald-400' : 'bg-slate-400' }}"></span>
-                        <span class="text-xs font-bold {{ $is_active ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-600 dark:text-slate-400' }}">
-                            {{ $is_active ? 'Service Active' : 'Service Offline' }}
-                        </span>
-                    </div>
-                    <button
-                        type="button"
-                        wire:click="$toggle('is_active')"
-                        aria-label="Toggle service status"
-                        class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors focus:outline-none {{ $is_active ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-700' }}"
-                    >
-                        <span class="pointer-events-none inline-block size-4 transform rounded-full bg-white shadow ring-0 transition {{ $is_active ? 'translate-x-4' : 'translate-x-0' }}"></span>
-                    </button>
-                </div>
-            </div>
-
-            <!-- Module Tools Navigation -->
-            <div class="space-y-2">
-                <span class="px-2 text-[10px] font-extrabold text-slate-500 dark:text-slate-400 tracking-wider uppercase flex items-center gap-1.5">
-                    <flux:icon name="wrench-screwdriver" class="size-3.5 text-blue-600 dark:text-blue-400" />
-                    Thesis Binding Tools
-                </span>
-
-                <nav class="space-y-1">
-                    @foreach ($thesisTabs as $tab)
-                        <button
-                            type="button"
-                            wire:click="setTab('{{ $tab['key'] }}')"
-                            class="w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold transition-colors flex items-center gap-3 cursor-pointer {{ $active_tab === $tab['key'] ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800' }}"
-                        >
-                            <flux:icon :name="$tab['icon']" class="size-4 shrink-0" />
-                            <span>{{ $tab['label'] }}</span>
-                        </button>
-                    @endforeach
-                </nav>
-            </div>
-
-            <!-- System Apps Section -->
-            <div class="space-y-2 border-t border-slate-200 dark:border-slate-800 pt-4">
-                <span class="px-2 text-[10px] font-extrabold text-slate-500 dark:text-slate-400 tracking-wider uppercase flex items-center gap-1.5">
-                    <flux:icon name="squares-2x2" class="size-3.5 text-slate-500" />
-                    System Apps
-                </span>
-
-                <nav class="space-y-1">
-                    @foreach ($systemAppLinks as $appLink)
-                        <a href="{{ $appLink['href'] }}" wire:navigate class="flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
-                            <flux:icon :name="$appLink['icon']" class="size-4 {{ $appLink['iconClass'] }}" />
-                            <span>{{ $appLink['label'] }}</span>
-                        </a>
-                    @endforeach
-                </nav>
-            </div>
-        </div>
-
-        <!-- Sidebar Bottom User Badge -->
-        <div class="border-t border-slate-200 dark:border-slate-800 pt-4 flex items-center justify-between">
-            <div class="flex items-center gap-2.5 min-w-0">
-                <x-user-avatar :user="$user" size="lg" />
-                <div class="grid leading-tight min-w-0">
-                    <span class="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">{{ $user?->name }}</span>
-                    <span class="text-[11px] text-slate-500 dark:text-slate-400">Shop Owner</span>
-                </div>
-            </div>
-        </div>
-    </aside>
-
-    <!-- MOBILE HEADER BAR -->
-    <div class="md:hidden flex items-center justify-between gap-2 p-4 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-40">
-        <div class="flex items-center gap-2.5 min-w-0">
-            <x-app-back-link :href="route('owner.dashboard')" label="App Launcher" :navigate="true" />
-            <div class="min-w-0">
-                <h2 class="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">{{ $shop ? $shop->name : 'Print Shop' }}</h2>
-                <span class="text-[11px] text-indigo-700 dark:text-indigo-400 font-semibold">Thesis Binding</span>
-            </div>
-        </div>
-
-        <div class="flex items-center gap-2 shrink-0">
-            <x-theme-toggle />
-            <button type="button" wire:click="toggleMobileMenu" aria-label="Toggle menu" class="p-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                <flux:icon name="bars-3" class="size-5" />
-            </button>
-        </div>
-    </div>
-
-    <!-- MOBILE SLIDE-OVER DRAWER MENU -->
-    @if ($mobile_menu_open)
-        <div class="fixed inset-0 z-50 flex bg-slate-950/60 backdrop-blur-xs md:hidden">
-            <div class="w-4/5 max-w-xs bg-white dark:bg-slate-900 h-full p-5 space-y-6 flex flex-col justify-between border-r border-slate-200 dark:border-slate-800 overflow-y-auto">
-                <div class="space-y-6">
-                    <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
-                        <span class="text-xs font-extrabold text-slate-900 dark:text-slate-100">Navigation Menu</span>
-                        <button type="button" wire:click="toggleMobileMenu" aria-label="Close menu" class="p-1 text-slate-500 hover:text-slate-900 dark:hover:text-white">
-                            <flux:icon name="x-mark" class="size-5" />
-                        </button>
-                    </div>
-
-                    <div class="space-y-2">
-                        <span class="text-[10px] font-extrabold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Module Tools</span>
-                        <nav class="space-y-1">
-                            @foreach ($thesisTabs as $tab)
-                                <button type="button" wire:click="setTab('{{ $tab['key'] }}')" class="w-full text-left px-3 py-2 rounded-xl text-xs font-bold {{ $active_tab === $tab['key'] ? 'bg-blue-600 text-white' : 'text-slate-700 dark:text-slate-300' }}">{{ $tab['mobileLabel'] }}</button>
-                            @endforeach
-                        </nav>
-                    </div>
-
-                    <div class="space-y-2 border-t border-slate-200 dark:border-slate-800 pt-4">
-                        <span class="text-[10px] font-extrabold text-slate-500 dark:text-slate-400 uppercase tracking-wider">System Apps</span>
-                        <nav class="space-y-1">
-                            @foreach ($systemAppLinks as $appLink)
-                                <a href="{{ $appLink['href'] }}" wire:navigate class="block px-3 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300">{{ $appLink['mobileLabel'] }}</a>
-                            @endforeach
-                        </nav>
-                    </div>
-                </div>
-
-                <div class="border-t border-slate-200 dark:border-slate-800 pt-3 flex items-center gap-2">
-                    <x-user-avatar :user="$user" size="md" />
-                    <span class="text-xs font-bold text-slate-900 dark:text-slate-100">{{ $user?->name }}</span>
-                </div>
-            </div>
-            <div class="flex-1" wire:click="toggleMobileMenu"></div>
-        </div>
-    @endif
+    <!-- Unified Top Workspace Header (No Duplicate Sidebar) -->
+    <x-workspace-header
+        title="Thesis Binding & Cover Configuration"
+        :subtitle="($shop ? $shop->name : 'PressQueue').' · Hardbound & Softbound Rates, Variants, BOM & Production Limits'"
+        icon="book-open"
+        icon-classes="border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
+        :back-url="route('owner.dashboard')"
+        back-label="App Launcher"
+        :full-width="true"
+    >
+        <a href="{{ route('owner.platform') }}#availability" wire:navigate class="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:border-blue-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-blue-400">
+            <flux:icon name="signal" class="size-4" /> Availability
+        </a>
+        <a href="{{ route('owner.inventory-hub', ['from' => 'thesis-binding']) }}" wire:navigate class="hidden sm:inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:border-blue-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-blue-400">
+            <flux:icon name="archive-box" class="size-4 text-emerald-600 dark:text-emerald-400" /> Central Inventory Hub
+        </a>
+        <button
+            type="button"
+            wire:click="$toggle('is_active')"
+            class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold dark:border-slate-800 dark:bg-slate-900 cursor-pointer"
+            aria-label="Toggle service status"
+        >
+            <span class="size-2 rounded-full {{ $is_active ? 'bg-emerald-600 dark:bg-emerald-400' : 'bg-slate-400' }}"></span>
+            <span class="{{ $is_active ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400' }}">
+                {{ $is_active ? 'Service Active' : 'Service Offline' }}
+            </span>
+        </button>
+        <x-user-header-controls :user="$user" profile-subtitle="Shop Owner" />
+    </x-workspace-header>
 
     <!-- MAIN WORKSPACE CONTENT AREA -->
-    <main class="flex-1 md:h-screen overflow-y-auto no-scrollbar p-6 sm:p-10 max-w-7xl w-full min-w-0 space-y-8 pb-20">
-        <!-- Top Header Bar -->
-        <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800 gap-3">
+    <main class="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-8 py-6 space-y-6 pb-20">
+        <!-- Horizontal Tab Navigation Bar -->
+        <div class="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-3 overflow-x-auto">
+            @foreach ($thesisTabs as $tab)
+                <button
+                    type="button"
+                    wire:click="setTab('{{ $tab['key'] }}')"
+                    class="px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors flex items-center gap-2 cursor-pointer {{ $active_tab === $tab['key'] ? 'bg-blue-600 text-white shadow-xs' : 'bg-white text-slate-700 border border-slate-200 hover:border-blue-600 dark:bg-slate-900 dark:text-slate-300 dark:border-slate-800 dark:hover:border-blue-400' }}"
+                >
+                    <flux:icon :name="$tab['icon']" class="size-4 shrink-0" />
+                    <span>{{ $tab['label'] }}</span>
+                </button>
+            @endforeach
+        </div>
+
+        <!-- Section Sub-Header -->
+        <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
             <div>
                 <h1 class="text-xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
                     @if ($active_tab === 'pricing')
@@ -620,15 +512,9 @@ new class extends Component {
                 </h1>
                 <p class="text-xs text-slate-600 dark:text-slate-400">Hardbound &amp; Softbound Thesis Binding Service Workspace</p>
             </div>
-
-            <div class="flex flex-wrap items-center gap-2">
-                <a href="{{ route('owner.platform') }}#availability" wire:navigate class="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:border-blue-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-blue-400">
-                    <flux:icon name="signal" class="size-4" /> Availability
-                </a>
-                <span class="{{ $is_active ? 'pq-badge-success' : 'pq-badge-danger' }}">
-                    Status: {{ $is_active ? 'ONLINE' : 'OFFLINE' }}
-                </span>
-            </div>
+            <span class="{{ $is_active ? 'pq-badge-success' : 'pq-badge-danger' }}">
+                Status: {{ $is_active ? 'ONLINE' : 'OFFLINE' }}
+            </span>
         </div>
 
         @if ($statusMessage)

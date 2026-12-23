@@ -922,6 +922,29 @@ new class extends Component {
                     </button>
                 </div>
 
+                @php
+                    $shopPaymentChannels = $payingOrder->printShop?->activePaymentChannels() ?? [];
+                @endphp
+                @if ($shopPaymentChannels !== [])
+                    <div class="pq-well p-3 space-y-1.5 text-[11px]">
+                        <p class="font-bold text-slate-700 dark:text-slate-300">Shop Payment Accounts ({{ $payingOrder->printShop?->name }})</p>
+                        @foreach ($shopPaymentChannels as $ch)
+                            <div class="flex flex-wrap items-center justify-between gap-2 text-slate-600 dark:text-slate-400">
+                                <span class="font-semibold text-slate-800 dark:text-slate-200">{{ $ch['label'] }}@if($ch['bank_name'] !== '') ({{ $ch['bank_name'] }})@endif</span>
+                                <span class="font-mono">
+                                    @if ($ch['account_number'] !== '')
+                                        {{ $ch['account_number'] }}@if($ch['account_name'] !== '') &middot; {{ $ch['account_name'] }}@endif
+                                    @elseif ($ch['instructions'] !== '')
+                                        {{ $ch['instructions'] }}
+                                    @else
+                                        Accepted at counter
+                                    @endif
+                                </span>
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
+
                 @if ((float) $payingOrder->amount_paid <= 0.0)
                     <div class="grid grid-cols-2 gap-2">
                         <button

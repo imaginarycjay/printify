@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\Payment;
 use App\Models\PrintShop;
 use App\Models\ShopMessage;
 use App\Models\User;
@@ -232,6 +233,13 @@ class Navigation
         }
 
         if ($user->isOwner()) {
+            $ownerShop = $user->operationalShop();
+            $pendingOrderProofs = $ownerShop
+                ? Payment::where('print_shop_id', $ownerShop->id)
+                    ->where('status', Payment::STATUS_PENDING)
+                    ->count()
+                : 0;
+
             return [
                 [
                     'heading' => 'Workspace',
@@ -241,6 +249,27 @@ class Navigation
                             'href' => route('owner.dashboard'),
                             'icon' => 'squares-2x2',
                             'current' => $routeName === 'owner.dashboard',
+                            'badge' => null,
+                        ],
+                        [
+                            'label' => 'Orders',
+                            'href' => route('owner.orders'),
+                            'icon' => 'shopping-bag',
+                            'current' => $routeName === 'owner.orders',
+                            'badge' => $pendingOrderProofs > 0 ? $pendingOrderProofs : null,
+                        ],
+                        [
+                            'label' => 'Walk-In POS',
+                            'href' => route('owner.pos'),
+                            'icon' => 'calculator',
+                            'current' => $routeName === 'owner.pos',
+                            'badge' => null,
+                        ],
+                        [
+                            'label' => 'Production Queue',
+                            'href' => route('owner.production-hub'),
+                            'icon' => 'queue-list',
+                            'current' => $routeName === 'owner.production-hub',
                             'badge' => null,
                         ],
                         [
@@ -274,6 +303,13 @@ class Navigation
                             'href' => route('owner.inventory-hub'),
                             'icon' => 'cube',
                             'current' => $routeName === 'owner.inventory-hub',
+                            'badge' => null,
+                        ],
+                        [
+                            'label' => 'Customers',
+                            'href' => route('owner.customers'),
+                            'icon' => 'users',
+                            'current' => $routeName === 'owner.customers',
                             'badge' => null,
                         ],
                         [
@@ -468,6 +504,10 @@ class Navigation
 
         if (in_array($routeName, [
             'owner.platform',
+            'owner.orders',
+            'owner.pos',
+            'owner.customers',
+            'owner.production-hub',
             'owner.analytics-hub',
             'owner.inventory-hub',
             'owner.thesis-binding',
@@ -687,6 +727,14 @@ class Navigation
                     'breadcrumbs' => [
                         ['label' => 'App Launcher', 'url' => route('owner.dashboard')],
                         ['label' => 'Standardized Reports', 'url' => route('owner.analytics-hub', ['tab' => 'reports'])],
+                    ],
+                ],
+                'orders' => [
+                    'url' => route('owner.orders'),
+                    'label' => 'Orders',
+                    'breadcrumbs' => [
+                        ['label' => 'App Launcher', 'url' => route('owner.dashboard')],
+                        ['label' => 'Orders', 'url' => route('owner.orders')],
                     ],
                 ],
                 'inventory' => [

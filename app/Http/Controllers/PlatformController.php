@@ -214,6 +214,89 @@ class PlatformController extends Controller
         return back()->with('status', 'Profile saved and available for review.');
     }
 
+    public function savePaymentChannels(Request $request, AuditLogger $auditLogger): RedirectResponse
+    {
+        $shop = $request->user()?->operationalShop();
+        abort_unless($shop !== null, 403);
+
+        $data = $request->validate([
+            'gcash_enabled' => ['nullable', 'boolean'],
+            'gcash_account_name' => ['nullable', 'string', 'max:120'],
+            'gcash_account_number' => ['nullable', 'string', 'max:60'],
+            'maya_enabled' => ['nullable', 'boolean'],
+            'maya_account_name' => ['nullable', 'string', 'max:120'],
+            'maya_account_number' => ['nullable', 'string', 'max:60'],
+            'bank_enabled' => ['nullable', 'boolean'],
+            'bank_name' => ['nullable', 'string', 'max:120'],
+            'bank_account_name' => ['nullable', 'string', 'max:120'],
+            'bank_account_number' => ['nullable', 'string', 'max:60'],
+            'cash_enabled' => ['nullable', 'boolean'],
+            'cash_instructions' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $channels = [
+            'gcash' => [
+                'enabled' => $request->boolean('gcash_enabled'),
+                'account_name' => trim((string) ($data['gcash_account_name'] ?? '')),
+                'account_number' => trim((string) ($data['gcash_account_number'] ?? '')),
+            ],
+            'maya' => [
+                'enabled' => $request->boolean('maya_enabled'),
+                'account_name' => trim((string) ($data['maya_account_name'] ?? '')),
+                'account_number' => trim((string) ($data['maya_account_number'] ?? '')),
+            ],
+            'bank_transfer' => [
+                'enabled' => $request->boolean('bank_enabled'),
+                'bank_name' => trim((string) ($data['bank_name'] ?? '')),
+                'account_name' => trim((string) ($data['bank_account_name'] ?? '')),
+                'account_number' => trim((string) ($data['bank_account_number'] ?? '')),
+            ],
+            'cash_counter' => [
+                'enabled' => $request->boolean('cash_enabled'),
+                'instructions' => trim((string) ($data['cash_instructions'] ?? '')),
+            ],
+        ];
+
+        $shop->update(['payment_channels' => $channels]);
+
+        $auditLogger->log(
+            action: 'shop.payment_channels_updated',
+            auditable: $shop,
+            printShopId: $shop->id,
+            actor: $request->user(),
+            metadata: ['enabled_channels' => collect($shop->activePaymentChannels())->pluck('key')->all()],
+            ipAddress: $request->ip(),
+        );
+
+        return redirect()->to(route('owner.platform').'#payments')->with('status', 'Accepted payment channels updated.');
+    }
+
+    public function shopQrStandee(Request $request, QrCodeService $qrCodeService): Response|View
+    {
+        $shop = $request->user()?->operationalShop();
+        abort_unless($shop !== null, 403);
+
+        $storefrontUrl = route('shops.show', $shop->id);
+        $qrDataUri = $qrCodeService->renderSvgDataUri($storefrontUrl);
+
+        if ($request->query('download') === 'svg') {
+            $rawSvg = base64_decode((string) preg_replace('#^data:image/svg\+xml;base64,#', '', $qrDataUri)) ?: '';
+            $slug = Str::slug($shop->name) ?: 'shop-'.$shop->id;
+
+            return response($rawSvg, 200, [
+                'Content-Type' => 'image/svg+xml',
+                'Content-Disposition' => 'attachment; filename="pressqueue-'.$slug.'-qr.svg"',
+            ]);
+        }
+
+        return view('owner.shop-qr-standee', [
+            'shop' => $shop,
+            'storefrontUrl' => $storefrontUrl,
+            'qrDataUri' => $qrDataUri,
+            'paymentChannels' => $shop->activePaymentChannels(),
+        ]);
+    }
+
     public function storePrinter(Request $request): RedirectResponse
     {
         $shop = $request->user()?->operationalShop();

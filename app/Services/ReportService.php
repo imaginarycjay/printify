@@ -7,6 +7,7 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Payment;
 use App\Models\PrintShop;
+use App\Models\ShopExpense;
 use App\Models\StockMovement;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
@@ -170,10 +171,17 @@ class ReportService
             fn (StockMovement $movement): float => abs((float) $movement->quantity) * (float) ($movement->inventoryItem->unit_cost ?? 0.0)
         );
 
+        $expenseQuery = ShopExpense::query()->where('print_shop_id', $shop->id);
+        if ($period !== 'all_time' && $period !== 'all') {
+            $expenseQuery->whereDate('expense_date', '>=', $startDate->toDateString())
+                ->whereDate('expense_date', '<=', $endDate->toDateString());
+        }
+        $operatingExpenses = (float) $expenseQuery->sum('amount');
+
         $orderRows = $orders->map(fn (Order $order): array => [
             'order_number' => $order->order_number,
             'tracking_code' => $order->tracking_code ?? '—',
-            'customer_name' => $order->customer->name ?? 'Guest',
+            'customer_name' => $order->displayCustomerName(),
             'service_label' => $order->displayServiceLabel(),
             'order_status' => ucwords(str_replace('_', ' ', $order->order_status)),
             'payment_status' => $order->paymentStatusLabel(),
@@ -213,6 +221,8 @@ class ReportService
                 'outstanding_receivables' => round((float) $validOrders->sum('balance_due'), 2),
                 'pending_manual_refunds' => round((float) $validOrders->where('refund_status', Order::REFUND_MANUAL_PENDING)->sum('refund_due'), 2),
                 'spoilage_rework_loss' => round($spoilageLoss, 2),
+                'operating_expenses' => round($operatingExpenses, 2),
+                'net_operating_income' => round($netCashCollected - $spoilageLoss - $operatingExpenses, 2),
             ],
             'orders' => $orderRows,
             'payments' => $paymentRows,

@@ -27,6 +27,8 @@ Route::middleware(['auth', 'role:platform_admin'])->group(function (): void {
 Route::middleware(['auth', 'role:business_owner'])->group(function (): void {
     Route::livewire('owner/platform', 'pages::owner-platform')->name('owner.platform');
     Route::post('owner/platform', [PlatformController::class, 'saveShop'])->name('owner.platform.save');
+    Route::post('owner/payment-channels', [PlatformController::class, 'savePaymentChannels'])->name('owner.payment-channels.save');
+    Route::get('owner/shop-qr', [PlatformController::class, 'shopQrStandee'])->name('owner.shop-qr');
     Route::post('owner/printers', [PlatformController::class, 'storePrinter'])->name('owner.printers.store');
     Route::patch('owner/printers/{printer}', [PlatformController::class, 'updatePrinter'])->name('owner.printers.update');
     Route::post('owner/printers/{printer}/bridge-token', [PlatformController::class, 'rotatePrinterBridgeToken'])->name('owner.printers.bridge-token');
@@ -48,6 +50,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // Business Owner Routes (Strictly Restricted to Business Owner)
     Route::prefix('owner')->name('owner.')->middleware('role:business_owner')->group(function () {
         Route::livewire('dashboard', 'pages::owner.owner-dashboard')->name('dashboard');
+        Route::livewire('orders', 'pages::owner.orders')->name('orders');
+        Route::livewire('pos', 'pages::owner.pos')->name('pos');
+        Route::livewire('customers', 'pages::owner.customers')->name('customers');
+        Route::livewire('production', 'pages::staff.staff-dashboard')->name('production-hub');
         Route::livewire('setup', 'pages::owner.owner-wizard')->name('wizard');
         Route::livewire('analytics', 'pages::owner.analytics-hub')->name('analytics-hub');
         Route::livewire('inventory', 'pages::owner.inventory-hub')->name('inventory-hub');

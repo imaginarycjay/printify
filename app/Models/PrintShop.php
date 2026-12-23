@@ -26,6 +26,7 @@ use Illuminate\Support\Carbon;
  * @property int $busy_threshold
  * @property int $at_capacity_threshold
  * @property string|null $operating_hours
+ * @property array<string, mixed>|null $payment_channels
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -43,6 +44,7 @@ use Illuminate\Support\Carbon;
     'busy_threshold',
     'at_capacity_threshold',
     'operating_hours',
+    'payment_channels',
 ])]
 class PrintShop extends Model
 {
@@ -67,6 +69,7 @@ class PrintShop extends Model
             'storage_quota_mb' => 'integer',
             'busy_threshold' => 'integer',
             'at_capacity_threshold' => 'integer',
+            'payment_channels' => 'array',
         ];
     }
 
@@ -265,6 +268,51 @@ class PrintShop extends Model
     public function auditLogs(): HasMany
     {
         return $this->hasMany(AuditLog::class)->latest();
+    }
+
+    /**
+     * Operating expenses recorded for this print shop.
+     *
+     * @return HasMany<ShopExpense, $this>
+     */
+    public function expenses(): HasMany
+    {
+        return $this->hasMany(ShopExpense::class)->latest('expense_date');
+    }
+
+    /**
+     * Return structured enabled payment channels configured by the shop owner.
+     *
+     * @return list<array{key: string, label: string, account_name: string, account_number: string, bank_name: string, instructions: string}>
+     */
+    public function activePaymentChannels(): array
+    {
+        $raw = is_array($this->payment_channels) ? $this->payment_channels : [];
+        $definitions = [
+            'gcash' => 'GCash',
+            'maya' => 'Maya',
+            'bank_transfer' => 'Bank Transfer',
+            'cash_counter' => 'Cash at Counter',
+        ];
+
+        $channels = [];
+        foreach ($definitions as $key => $label) {
+            $entry = is_array($raw[$key] ?? null) ? $raw[$key] : [];
+            if (! (bool) ($entry['enabled'] ?? false)) {
+                continue;
+            }
+
+            $channels[] = [
+                'key' => $key,
+                'label' => $label,
+                'account_name' => trim((string) ($entry['account_name'] ?? '')),
+                'account_number' => trim((string) ($entry['account_number'] ?? '')),
+                'bank_name' => trim((string) ($entry['bank_name'] ?? '')),
+                'instructions' => trim((string) ($entry['instructions'] ?? '')),
+            ];
+        }
+
+        return $channels;
     }
 
     /**

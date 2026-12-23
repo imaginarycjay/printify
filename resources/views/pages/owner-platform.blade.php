@@ -2,7 +2,8 @@
 
 use Livewire\Component;
 
-new class extends Component {
+new class extends Component
+{
     public function rendering(mixed $view): void
     {
         $view->layout('layouts.app');
@@ -14,24 +15,84 @@ new class extends Component {
         $shop = auth()->user()->operationalShop();
         abort_unless($shop, 403);
         $approval = $shop->getAttribute('approval_status');
+        $shopStorage = app(App\Services\StorageTelemetryService::class)->shopSummary($shop);
+        $storefrontUrl = route('shops.show', $shop->id);
+        $shopQrDataUri = app(App\Services\QrCodeService::class)->renderSvgDataUri($storefrontUrl);
+        $channels = is_array($shop->payment_channels) ? $shop->payment_channels : [];
+        $gcash = is_array($channels['gcash'] ?? null) ? $channels['gcash'] : [];
+        $maya = is_array($channels['maya'] ?? null) ? $channels['maya'] : [];
+        $bank = is_array($channels['bank_transfer'] ?? null) ? $channels['bank_transfer'] : [];
+        $cash = is_array($channels['cash_counter'] ?? null) ? $channels['cash_counter'] : [];
+
+        $hasAvailabilityError = false;
+        foreach ($shop->services()->whereIn('service_key', ['thesis_binding', 'document_printing'])->pluck('id') as $sid) {
+            if ($errors->getBag('availability-'.$sid)->any()) {
+                $hasAvailabilityError = true;
+                break;
+            }
+        }
+        $initialTab = $hasAvailabilityError
+            ? 'availability'
+            : ((session('bridge_token_plaintext') || $errors->getBag('printers')->any()) ? 'printers' : 'profile');
     @endphp
     <x-platform-header title="Shop Settings" :subtitle="$shop->name" :back-url="route('owner.dashboard')" back-label="App Launcher">
         @if ($approval === 'approved' && $shop->is_setup_completed)
             <a href="{{ route('shops.show', $shop->id) }}" wire:navigate class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 px-3 text-sm font-semibold hover:border-blue-600 dark:border-slate-800 dark:hover:border-blue-400"><flux:icon name="globe-alt" class="size-4" /> View storefront</a>
         @endif
+        <a href="{{ route('owner.shop-qr') }}" class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold hover:border-blue-600 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-blue-400">
+            <flux:icon name="qr-code" class="size-4 text-blue-600 dark:text-blue-400" />
+            <span>QR Standee</span>
+        </a>
     </x-platform-header>
-    <main class="mx-auto w-full max-w-6xl space-y-6 px-4 py-8 sm:px-6">
+    <main
+        class="mx-auto w-full max-w-6xl space-y-6 px-4 py-8 sm:px-6"
+        x-data="{
+            tab: '{{ $initialTab }}',
+            init() {
+                const syncFromHash = () => {
+                    const h = (window.location.hash || '').replace('#', '');
+                    if (['profile', 'payments', 'printers', 'availability', 'team', 'storage-health'].includes(h)) {
+                        this.tab = h === 'storage-health' ? 'profile' : h;
+                    }
+                };
+                syncFromHash();
+                window.addEventListener('hashchange', syncFromHash);
+            },
+            selectTab(t) {
+                this.tab = t;
+                history.replaceState(null, '', '#' + t);
+            }
+        }"
+    >
         <x-platform-feedback />
         <div class="space-y-2">
             <h1 class="text-2xl font-extrabold tracking-tight sm:text-3xl">Manage your shop</h1>
-            <p class="text-sm text-slate-500 dark:text-slate-400">Your public profile, service availability and production team, in one place.</p>
+            <p class="text-sm text-slate-500 dark:text-slate-400">Configure your public profile, storefront QR code, payment channels, printer fleet, service availability, and team access.</p>
         </div>
-        <nav aria-label="Shop settings sections" class="flex flex-wrap gap-2">
-            @foreach (['profile' => 'Profile & approval', 'printers' => 'Printer fleet', 'availability' => 'Service availability', 'team' => 'Team access'] as $section => $label)
-                <a href="#{{ $section }}" class="inline-flex min-h-11 items-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold hover:border-blue-600 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-blue-400">{{ $label }}</a>
+
+        <!-- Hash-Synced Tab Navigation -->
+        <nav aria-label="Shop settings sections" class="flex flex-wrap gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
+            @foreach ([
+                'profile' => ['label' => 'Profile, QR & Storage', 'icon' => 'building-storefront'],
+                'payments' => ['label' => 'Payment Channels', 'icon' => 'credit-card'],
+                'printers' => ['label' => 'Printer Fleet & Bridge', 'icon' => 'printer'],
+                'availability' => ['label' => 'Service Availability', 'icon' => 'signal'],
+                'team' => ['label' => 'Team Access', 'icon' => 'users'],
+            ] as $section => $meta)
+                <a
+                    href="#{{ $section }}"
+                    x-on:click.prevent="selectTab('{{ $section }}')"
+                    :class="tab === '{{ $section }}' ? 'bg-blue-600 text-white border-blue-600 shadow-xs' : 'bg-white text-slate-700 border-slate-200 hover:border-blue-600 dark:bg-slate-900 dark:text-slate-300 dark:border-slate-800 dark:hover:border-blue-400'"
+                    class="inline-flex min-h-10 items-center gap-2 rounded-xl border px-3.5 text-xs font-bold transition-colors"
+                >
+                    <flux:icon :name="$meta['icon']" class="size-4" />
+                    <span>{{ $meta['label'] }}</span>
+                </a>
             @endforeach
         </nav>
-        <div class="grid items-start gap-6 lg:grid-cols-3">
+
+        <!-- TAB 1: PROFILE, STOREFRONT QR & STORAGE HEALTH -->
+        <div x-show="tab === 'profile'" class="grid items-start gap-6 lg:grid-cols-3">
             <section id="profile" class="scroll-mt-6 space-y-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-xs lg:col-span-2 dark:border-slate-800 dark:bg-slate-900">
                 <div class="flex flex-wrap items-center justify-between gap-3">
                     <h2 class="flex items-center gap-2 text-lg font-extrabold"><flux:icon name="building-storefront" class="size-5 text-blue-600 dark:text-blue-400" /> Shop profile</h2>
@@ -68,9 +129,29 @@ new class extends Component {
                 </form>
             </section>
             <aside class="space-y-4">
-                @php
-                    $shopStorage = app(App\Services\StorageTelemetryService::class)->shopSummary($shop);
-                @endphp
+                <!-- Printable Shop Storefront QR Code Card -->
+                <div id="shop-qr" class="space-y-3 rounded-3xl border border-slate-200 bg-white p-6 shadow-xs text-center dark:border-slate-800 dark:bg-slate-900">
+                    <div class="flex items-center justify-between text-left">
+                        <h2 class="font-extrabold text-sm">Storefront QR Standee</h2>
+                        <flux:badge color="blue" size="sm">Counter Display</flux:badge>
+                    </div>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 text-left">Display this QR at your counter so walk-in customers can scan, upload PDFs, and skip the line.</p>
+                    <div class="inline-block rounded-2xl border border-slate-200 bg-white p-3 dark:border-slate-700">
+                        <img src="{{ $shopQrDataUri }}" alt="QR code for {{ $shop->name }}" class="size-36 mx-auto" />
+                    </div>
+                    <div class="flex flex-wrap justify-center gap-2 pt-1">
+                        <a href="{{ route('owner.shop-qr') }}" class="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 px-3.5 py-2 text-xs font-bold text-white transition-colors">
+                            <flux:icon name="printer" class="size-3.5" />
+                            <span>Print Standee</span>
+                        </a>
+                        <a href="{{ route('owner.shop-qr', ['download' => 'svg']) }}" class="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 px-3.5 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 hover:border-blue-600 transition-colors">
+                            <flux:icon name="arrow-down-tray" class="size-3.5" />
+                            <span>Download SVG</span>
+                        </a>
+                    </div>
+                </div>
+
+                <!-- Storage Health Card -->
                 <div id="storage-health" class="scroll-mt-6 space-y-3 rounded-3xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
                     <div class="flex items-center justify-between gap-2">
                         <h2 class="font-extrabold text-sm">Storage &amp; Auto-Purge Health</h2>
@@ -106,7 +187,62 @@ new class extends Component {
                 </div>
             </aside>
         </div>
-        <section id="printers" class="scroll-mt-6 space-y-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+
+        <!-- TAB 2: PAYMENT CHANNELS -->
+        <section x-show="tab === 'payments'" id="payments" class="scroll-mt-6 space-y-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+            <div>
+                <h2 class="flex items-center gap-2 text-xl font-extrabold"><flux:icon name="credit-card" class="size-5 text-blue-600 dark:text-blue-400" /> Accepted Payment Channels</h2>
+                <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Configure the e-wallet, bank, and counter payment details shown to customers on your storefront and during upfront payment proof submission.</p>
+            </div>
+
+            <form method="POST" action="{{ route('owner.payment-channels.save') }}" class="space-y-5">
+                @csrf
+                <div class="grid gap-4 md:grid-cols-2">
+                    <div class="rounded-2xl border border-slate-200 p-4 space-y-3 dark:border-slate-800">
+                        <label class="flex items-center gap-2 font-bold text-sm cursor-pointer">
+                            <input type="checkbox" name="gcash_enabled" value="1" @checked((bool) ($gcash['enabled'] ?? false)) class="rounded border-slate-300 text-blue-600" />
+                            <span>GCash</span>
+                        </label>
+                        <flux:input name="gcash_account_name" label="Account Name" value="{{ old('gcash_account_name', $gcash['account_name'] ?? '') }}" placeholder="e.g. Juan Dela Cruz" />
+                        <flux:input name="gcash_account_number" label="GCash Mobile Number" value="{{ old('gcash_account_number', $gcash['account_number'] ?? '') }}" placeholder="09XX XXX XXXX" />
+                    </div>
+
+                    <div class="rounded-2xl border border-slate-200 p-4 space-y-3 dark:border-slate-800">
+                        <label class="flex items-center gap-2 font-bold text-sm cursor-pointer">
+                            <input type="checkbox" name="maya_enabled" value="1" @checked((bool) ($maya['enabled'] ?? false)) class="rounded border-slate-300 text-blue-600" />
+                            <span>Maya</span>
+                        </label>
+                        <flux:input name="maya_account_name" label="Account Name" value="{{ old('maya_account_name', $maya['account_name'] ?? '') }}" placeholder="e.g. Juan Dela Cruz" />
+                        <flux:input name="maya_account_number" label="Maya Mobile Number" value="{{ old('maya_account_number', $maya['account_number'] ?? '') }}" placeholder="09XX XXX XXXX" />
+                    </div>
+
+                    <div class="rounded-2xl border border-slate-200 p-4 space-y-3 dark:border-slate-800">
+                        <label class="flex items-center gap-2 font-bold text-sm cursor-pointer">
+                            <input type="checkbox" name="bank_enabled" value="1" @checked((bool) ($bank['enabled'] ?? false)) class="rounded border-slate-300 text-blue-600" />
+                            <span>Bank Transfer</span>
+                        </label>
+                        <flux:input name="bank_name" label="Bank Name" value="{{ old('bank_name', $bank['bank_name'] ?? '') }}" placeholder="e.g. BDO / BPI / Landbank" />
+                        <flux:input name="bank_account_name" label="Account Name" value="{{ old('bank_account_name', $bank['account_name'] ?? '') }}" />
+                        <flux:input name="bank_account_number" label="Account Number" value="{{ old('bank_account_number', $bank['account_number'] ?? '') }}" />
+                    </div>
+
+                    <div class="rounded-2xl border border-slate-200 p-4 space-y-3 dark:border-slate-800">
+                        <label class="flex items-center gap-2 font-bold text-sm cursor-pointer">
+                            <input type="checkbox" name="cash_enabled" value="1" @checked((bool) ($cash['enabled'] ?? true)) class="rounded border-slate-300 text-blue-600" />
+                            <span>Cash at Counter</span>
+                        </label>
+                        <flux:textarea name="cash_instructions" label="Counter Payment Instructions" rows="3" placeholder="e.g. Pay at Counter 1 before production begins or settle remaining 50% balance on pickup.">{{ old('cash_instructions', $cash['instructions'] ?? '') }}</flux:textarea>
+                    </div>
+                </div>
+
+                <div class="flex justify-end border-t border-slate-200 pt-4 dark:border-slate-800">
+                    <flux:button type="submit" variant="primary" class="!bg-blue-600 !text-white hover:!bg-blue-700 dark:hover:!bg-blue-500">Save Payment Channels</flux:button>
+                </div>
+            </form>
+        </section>
+
+        <!-- TAB 3: PRINTER FLEET & BRIDGE -->
+        <section x-show="tab === 'printers'" id="printers" class="scroll-mt-6 space-y-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
             <div>
                 <h2 class="flex items-center gap-2 text-xl font-extrabold"><flux:icon name="printer" class="size-5 text-blue-600 dark:text-blue-400" /> Printer fleet, Local Print Bridge &amp; failover</h2>
                 <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Register your physical workstations, enable silent hardware spooling via PressQueue Local Print Bridge, and configure failover routing during maintenance.</p>
@@ -220,7 +356,8 @@ new class extends Component {
             </div>
         </section>
 
-        <section id="availability" class="scroll-mt-6 space-y-4">
+        <!-- TAB 4: SERVICE AVAILABILITY -->
+        <section x-show="tab === 'availability'" id="availability" class="scroll-mt-6 space-y-4">
             <div><h2 class="text-xl font-extrabold">Service availability</h2><p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Workload updates automatically. Pause a service when you need to stop accepting new orders.</p></div>
             <div class="grid items-start gap-5 md:grid-cols-2">
                 @forelse ($shop->services()->whereIn('service_key', ['thesis_binding', 'document_printing'])->get() as $offering)
@@ -252,14 +389,16 @@ new class extends Component {
                                 <flux:button type="submit" name="resume" value="1">Resume automatic status</flux:button>
                             @endif
                         </div>
-                        <a href="{{ route($offering->service_key === 'thesis_binding' ? 'owner.thesis-binding' : 'owner.document-printing') }}" wire:navigate class="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-slate-500 hover:text-blue-700 dark:text-slate-400 dark:hover:text-blue-400">Configure service & rates <flux:icon name="arrow-right" class="size-4" /></a>
+                        <a href="{{ route($offering->service_key === 'thesis_binding' ? 'owner.thesis-binding' : 'owner.document-printing') }}" wire:navigate class="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-slate-500 hover:text-blue-700 dark:text-slate-400 dark:hover:text-blue-400">Configure service &amp; rates <flux:icon name="arrow-right" class="size-4" /></a>
                     </form>
                 @empty
                     <p class="text-sm text-slate-500">Select services in your shop setup to manage availability.</p>
                 @endforelse
             </div>
         </section>
-        <section id="team" class="scroll-mt-6 space-y-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+
+        <!-- TAB 5: TEAM ACCESS -->
+        <section x-show="tab === 'team'" id="team" class="scroll-mt-6 space-y-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
             <div><h2 class="flex items-center gap-2 text-xl font-extrabold"><flux:icon name="users" class="size-5 text-blue-600 dark:text-blue-400" /> Production team</h2><p class="mt-2 text-sm text-slate-500 dark:text-slate-400">Invite staff to this shop's production workspace. Invitations expire after 48 hours.</p></div>
             <form method="POST" action="{{ route('owner.staff.invite') }}" class="flex flex-col items-start gap-3 sm:flex-row sm:items-end">
                 @csrf

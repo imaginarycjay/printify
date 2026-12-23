@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 
 new #[Title('Production Operations Hub')] class extends Component {
@@ -28,6 +29,7 @@ new #[Title('Production Operations Hub')] class extends Component {
         $view->layout('layouts.app');
     }
 
+    #[Url(as: 'search', except: '')]
     public string $searchQuery = '';
     public string $claimLookupCode = '';
     public string $selectedService = 'all'; // all, thesis_binding, document_printing
