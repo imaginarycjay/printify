@@ -17,7 +17,6 @@ use App\Models\User;
 use App\Services\InventoryDeductionService;
 use App\Services\OrderCheckoutService;
 use App\Services\PaymentService;
-use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -564,14 +563,12 @@ class OrderCheckoutAndPaymentTest extends TestCase
         $payment->forceFill(['submitted_at' => now()->subHours(3)])->save();
 
         // Cross-tenant owner cannot approve another shop's payment
-        try {
-            Livewire::actingAs($this->otherOwner)
-                ->test('pages::owner.analytics-hub')
-                ->call('approvePayment', $payment->id);
-            $this->fail('Expected ModelNotFoundException for cross-tenant payment approval.');
-        } catch (ModelNotFoundException) {
-            $this->assertSame(Payment::STATUS_PENDING, $payment->fresh()->status);
-        }
+        Livewire::actingAs($this->otherOwner)
+            ->test('pages::owner.analytics-hub')
+            ->call('approvePayment', $payment->id)
+            ->assertNotFound();
+
+        $this->assertSame(Payment::STATUS_PENDING, $payment->fresh()->status);
 
         // Owning merchant sees aging badge, verifies 50% DP, then settles remaining balance at counter
         Livewire::actingAs($this->owner)
