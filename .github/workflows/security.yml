@@ -92,20 +92,30 @@ jobs:
 
       - name: Audit Composer locked packages
         run: |
-          echo "### Composer Dependency Security Audit" >> "$GITHUB_STEP_SUMMARY"
-          composer audit --locked --format=plain | tee /tmp/composer-audit.txt
-          echo '```text' >> "$GITHUB_STEP_SUMMARY"
-          head -n 60 /tmp/composer-audit.txt >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          STATUS=0
+          composer audit --locked --format=plain > /tmp/composer-audit.txt 2>&1 || STATUS=$?
+          cat /tmp/composer-audit.txt
+          {
+            echo "### Composer Dependency Security Audit"
+            echo '```text'
+            head -n 60 /tmp/composer-audit.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$STATUS"
 
       - name: Audit NPM production dependencies (advisory for pinned pdfjs-dist v3)
         continue-on-error: true
         run: |
-          echo "### NPM Dependency Security Audit" >> "$GITHUB_STEP_SUMMARY"
-          npm audit --omit=dev --audit-level=high | tee /tmp/npm-audit.txt
-          echo '```text' >> "$GITHUB_STEP_SUMMARY"
-          head -n 60 /tmp/npm-audit.txt >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          STATUS=0
+          npm audit --omit=dev --audit-level=high > /tmp/npm-audit.txt 2>&1 || STATUS=$?
+          cat /tmp/npm-audit.txt
+          {
+            echo "### NPM Dependency Security Audit"
+            echo '```text'
+            head -n 60 /tmp/npm-audit.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$STATUS"
 
   laravel-security-gate:
     name: Static Security & Tenant Isolation Gate
