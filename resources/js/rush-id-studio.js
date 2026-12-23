@@ -240,6 +240,46 @@ export function layoutSlotsOnSheets(slots, sheetSizeKey = '4R') {
 }
 
 /**
+ * Compute exact gang-sheet utilization %, remaining 1x1 capacity on 1 sheet,
+ * and overflow counts for the Owner SVG Visualizer, Counter Studio, and Customer Wizard.
+ */
+export function computeSheetUtilization(slots, sheetSizeKey = '4R') {
+    const layout = layoutSlotsOnSheets(slots, sheetSizeKey);
+    const { spec, sheets, totalPlaced } = layout;
+    const sheetsCount = Math.max(1, sheets.length);
+    const usableW = spec.wIn - spec.marginIn * 2;
+    const usableH = spec.hIn - spec.marginIn * 2;
+    const usableArea = Math.max(0.01, usableW * usableH);
+    const firstSheet = sheets[0] || [];
+    const placedArea = firstSheet.reduce((sum, r) => sum + r.wIn * r.hIn, 0);
+    const utilizationPct = totalPlaced === 0 ? 0 : Math.min(100, Math.round((placedArea / usableArea) * 100));
+    const overflowPieces = sheets.slice(1).reduce((sum, sh) => sum + sh.length, 0);
+
+    let extra1x1Capacity = 0;
+    if (sheetsCount === 1 && totalPlaced > 0) {
+        const base1x1 = Math.max(0, parseInt(slots?.['1x1'], 10) || 0);
+        for (let add = 1; add <= 36; add += 1) {
+            const probe = layoutSlotsOnSheets({ ...(slots || {}), '1x1': base1x1 + add }, sheetSizeKey);
+            if (probe.sheets.length > 1) {
+                break;
+            }
+            extra1x1Capacity = add;
+        }
+    }
+
+    return {
+        spec,
+        sheets,
+        firstSheet,
+        sheetsCount,
+        totalPlaced,
+        utilizationPct,
+        overflowPieces,
+        extra1x1Capacity,
+    };
+}
+
+/**
  * Layout multi-up Standard Photo Prints on a physical sheet (e.g. 2-up Wallet on 4R, 4-up Polaroid on A4, 1-up 4R/5R/8R/A4).
  */
 export function layoutPhotoPrintsOnSheet(photoSpec, copiesCount = 1) {
@@ -410,12 +450,17 @@ export function renderGangSheet(canvas, img, state, targetDpi = 120) {
         ctx.restore();
     }
 
+    const usableArea = Math.max(0.01, (spec.wIn - spec.marginIn * 2) * (spec.hIn - spec.marginIn * 2));
+    const placedArea = placements.reduce((sum, item) => sum + item.wIn * item.hIn, 0);
+    const utilizationPct = placements.length === 0 ? 0 : Math.min(100, Math.round((placedArea / usableArea) * 100));
+
     return {
         sheetsCount: isPhotoMode ? layout.sheetsCount : Math.max(1, layout.sheets.length),
         totalPlaced: layout.totalPlaced,
         sheetSize: spec.key,
         widthPx,
         heightPx,
+        utilizationPct,
     };
 }
 
@@ -501,9 +546,11 @@ window.PressQueueRushIdStudio = {
     STANDARD_ID_SIZES,
     SHEET_SPECS,
     layoutSlotsOnSheets,
+    computeSheetUtilization,
     layoutPhotoPrintsOnSheet,
     renderCropPreview,
     renderGangSheet,
     exportHighResSheetBlob,
     printSheetExactScale,
 };
+window.dispatchEvent(new CustomEvent('pq-rush-id-ready'));

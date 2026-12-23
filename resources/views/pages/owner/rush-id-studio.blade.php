@@ -32,6 +32,12 @@ new #[Title('Counter Rush ID & Photo Layout Studio')] class extends Component
     if ($activePackages === []) {
         $activePackages = App\Models\RushIdPhotoConfig::defaultIdPackages();
     }
+    $activePackages = array_map(static function (array $pkg): array {
+        $pkg['slots_summary'] = App\Models\RushIdPhotoConfig::formatSlotsSummary($pkg['slots']);
+
+        return $pkg;
+    }, $activePackages);
+
     $photoSizes = $config ? $config->resolvedPhotoSizes() : App\Models\RushIdPhotoConfig::defaultPhotoSizes();
     $activePhotoSizes = array_values(array_filter($photoSizes, static fn (array $s): bool => (bool) $s['is_active']));
     if ($activePhotoSizes === []) {
@@ -65,23 +71,34 @@ new #[Title('Counter Rush ID & Photo Layout Studio')] class extends Component
         zoom: 1.0,
         panX: 0,
         panY: 0,
-        rotateDeg: 0,
+        baseRotateDeg: 0,
+        fineRotateDeg: 0,
         brightness: 100,
         contrast: 100,
+        autoBrightActive: false,
         dragging: false,
+        dropActive: false,
         dragStartX: 0,
         dragStartY: 0,
         loadedImg: null,
         imgWidthPx: 0,
         imgHeightPx: 0,
-        sheetInfo: { sheetsCount: 1, totalPlaced: 8, sheetSize: '4R' },
+        sheetInfo: { sheetsCount: 1, totalPlaced: 8, sheetSize: '4R', utilizationPct: 83 },
         cameraActive: false,
         cameraStream: null,
         cameraError: '',
         statusMessage: '',
         init() {
             this.syncPackage();
-            this.$nextTick(() => this.redraw());
+            const doRedraw = () => this.$nextTick(() => this.redraw());
+            if (window.PressQueueRushIdStudio) {
+                doRedraw();
+            } else {
+                window.addEventListener('pq-rush-id-ready', doRedraw, { once: true });
+            }
+        },
+        get totalRotateDeg() {
+            return Number(this.baseRotateDeg) + Number(this.fineRotateDeg);
         },
         get currentPackage() {
             return this.packages.find((p) => p.key === this.packageKey) || this.packages[0] || null;
@@ -95,9 +112,17 @@ new #[Title('Counter Rush ID & Photo Layout Studio')] class extends Component
             }
             return this.slots;
         },
+        shortPresetLabel(pkg, idx) {
+            const match = String(pkg.name || '').match(/^(Package\s+[A-Z0-9]+)/i);
+            if (match) {
+                return match[1].replace(/^Package\s+/i, 'Pkg ');
+            }
+            const name = String(pkg.name || `Pkg ${idx + 1}`);
+            return name.length > 16 ? name.slice(0, 15) + '…' : name;
+        },
         get dpiStats() {
             if (!this.imgWidthPx || !this.imgHeightPx) {
-                return { dpi: null, label: 'Upload or capture photo', tone: 'neutral' };
+                return { dpi: null, label: 'Drop, Paste (Ctrl+V), or Upload', tone: 'neutral' };
             }
             let wIn = 2.0;
             let hIn = 2.0;
@@ -109,12 +134,17 @@ new #[Title('Counter Rush ID & Photo Layout Studio')] class extends Component
             const dpiRot = Math.min(this.imgWidthPx / hIn, this.imgHeightPx / wIn);
             const dpi = Math.round(Math.max(dpiNormal, dpiRot));
             if (dpi >= 240) {
-                return { dpi, label: `${dpi} DPI — Crisp Print Quality`, tone: 'success' };
+                return { dpi, label: `${dpi} DPI · Crisp`, tone: 'success' };
             }
             if (dpi >= 150) {
-                return { dpi, label: `${dpi} DPI — Acceptable`, tone: 'warning' };
+                return { dpi, label: `${dpi} DPI · Acceptable`, tone: 'warning' };
             }
-            return { dpi, label: `${dpi} DPI — Low Resolution Warning`, tone: 'danger' };
+            return { dpi, label: `${dpi} DPI · Low Res`, tone: 'danger' };
+        },
+        selectPreset(pkgKey) {
+            this.orderMode = 'rush_id_package';
+            this.packageKey = pkgKey;
+            this.syncPackage();
         },
         syncPackage() {
             if (this.orderMode === 'rush_id_package' && this.currentPackage) {
@@ -124,9 +154,15 @@ new #[Title('Counter Rush ID & Photo Layout Studio')] class extends Component
             }
             this.redraw();
         },
-        handleFile(event) {
-            const file = event.target.files?.[0];
-            if (!file) return;
+        adjustSlot(key, delta) {
+            const next = Math.max(0, Math.min(60, (parseInt(this.slots[key], 10) || 0) + delta));
+            this.slots[key] = next;
+            this.redraw();
+        },
+        loadImageFile(file, sourceLabel = 'Uploaded') {
+            if (!file || !String(file.type || '').startsWith('image/')) {
+                return;
+            }
             const reader = new FileReader();
             reader.onload = (e) => {
                 const img = new Image();
@@ -137,12 +173,45 @@ new #[Title('Counter Rush ID & Photo Layout Studio')] class extends Component
                     this.zoom = 1.0;
                     this.panX = 0;
                     this.panY = 0;
-                    this.rotateDeg = 0;
+                    this.baseRotateDeg = 0;
+                    this.fineRotateDeg = 0;
+                    this.statusMessage = `${sourceLabel} portrait (${img.naturalWidth} × ${img.naturalHeight} px).`;
                     this.redraw();
                 };
                 img.src = e.target.result;
             };
             reader.readAsDataURL(file);
+        },
+        handleFile(event) {
+            const file = event.target.files?.[0];
+            if (file) {
+                this.loadImageFile(file, 'Loaded');
+            }
+        },
+        handleDrop(event) {
+            this.dropActive = false;
+            const file = event.dataTransfer?.files?.[0];
+            if (file) {
+                this.loadImageFile(file, 'Dropped');
+            }
+        },
+        handlePaste(event) {
+            const activeTag = document.activeElement?.tagName?.toLowerCase();
+            const items = event.clipboardData?.items;
+            if (!items) return;
+            for (const item of items) {
+                if (item.type && item.type.startsWith('image/')) {
+                    const file = item.getAsFile();
+                    if (file) {
+                        event.preventDefault();
+                        this.loadImageFile(file, 'Pasted from clipboard');
+                        return;
+                    }
+                }
+            }
+            if (activeTag === 'input' || activeTag === 'textarea') {
+                return;
+            }
         },
         async toggleCamera() {
             this.cameraError = '';
@@ -181,7 +250,10 @@ new #[Title('Counter Rush ID & Photo Layout Studio')] class extends Component
                 this.zoom = 1.0;
                 this.panX = 0;
                 this.panY = 0;
+                this.baseRotateDeg = 0;
+                this.fineRotateDeg = 0;
                 this.stopCamera();
+                this.statusMessage = `Captured webcam portrait (${img.naturalWidth} × ${img.naturalHeight} px).`;
                 this.redraw();
             };
             img.src = snapCanvas.toDataURL('image/png');
@@ -211,13 +283,30 @@ new #[Title('Counter Rush ID & Photo Layout Studio')] class extends Component
         endDrag() {
             this.dragging = false;
         },
+        rotate90() {
+            this.baseRotateDeg = (this.baseRotateDeg + 90) % 360;
+            this.redraw();
+        },
+        toggleAutoBrighten() {
+            this.autoBrightActive = !this.autoBrightActive;
+            if (this.autoBrightActive) {
+                this.brightness = 110;
+                this.contrast = 105;
+            } else {
+                this.brightness = 100;
+                this.contrast = 100;
+            }
+            this.redraw();
+        },
         resetAdjustments() {
             this.zoom = 1.0;
             this.panX = 0;
             this.panY = 0;
-            this.rotateDeg = 0;
+            this.baseRotateDeg = 0;
+            this.fineRotateDeg = 0;
             this.brightness = 100;
             this.contrast = 100;
+            this.autoBrightActive = false;
             this.redraw();
         },
         studioState() {
@@ -237,7 +326,7 @@ new #[Title('Counter Rush ID & Photo Layout Studio')] class extends Component
                 zoom: Number(this.zoom),
                 panX: Number(this.panX),
                 panY: Number(this.panY),
-                rotateDeg: Number(this.rotateDeg),
+                rotateDeg: Number(this.totalRotateDeg),
                 brightness: Number(this.brightness),
                 contrast: Number(this.contrast),
             };
@@ -260,7 +349,7 @@ new #[Title('Counter Rush ID & Photo Layout Studio')] class extends Component
             link.download = `pressqueue-rush-id-${info.sheetSize}-300dpi.png`;
             link.click();
             window.setTimeout(() => URL.revokeObjectURL(url), 3000);
-            this.statusMessage = `Downloaded ${info.widthPx} x ${info.heightPx} px (300 DPI ${info.sheetSize}) PNG sheet.`;
+            this.statusMessage = `Downloaded ${info.widthPx} × ${info.heightPx} px (300 DPI ${info.sheetSize}) PNG sheet.`;
         },
         async printDirect() {
             const studio = window.PressQueueRushIdStudio;
@@ -285,200 +374,290 @@ new #[Title('Counter Rush ID & Photo Layout Studio')] class extends Component
         }
     }"
     x-on:mouseup.window="endDrag()"
+    x-on:paste.window="handlePaste($event)"
 >
     <x-workspace-header
-        title="Counter Rush ID & Photo Layout Studio"
-        subtitle="Zero-Photoshop 300 DPI gang-sheet composer with face framing guides, cut marks, and exact 1:1 Epson photo printing."
+        title="Counter Rush ID Studio"
+        subtitle="300 DPI gang-sheet composer with Ctrl+V clipboard paste, cut marks, and exact 1:1 Epson output."
         :badge="$shop?->name"
         icon="viewfinder-circle"
-        icon-classes="border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+        icon-classes="border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
         :back-url="$isOwner ? route('owner.rush-id-photo') : route('staff.dashboard')"
         :back-label="$isOwner ? 'Rush ID & Photo' : 'Production Queue'"
         :full-width="true"
     >
-        <button type="button" x-on:click="downloadPng()" class="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:border-blue-600 text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 text-xs font-bold transition-colors inline-flex items-center gap-1.5 cursor-pointer">
+        <button type="button" x-on:click="downloadPng()" class="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:border-blue-600 text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer">
             <flux:icon name="arrow-down-tray" class="size-4" />
             <span>Download 300 DPI PNG</span>
         </button>
-        <button type="button" x-on:click="printDirect()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition-colors inline-flex items-center gap-1.5 cursor-pointer">
+        <button type="button" x-on:click="printDirect()" class="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition-colors inline-flex items-center gap-1.5 cursor-pointer">
             <flux:icon name="printer" class="size-4" />
             <span>Print 1:1 Direct</span>
         </button>
         @if ($isOwner)
-            <button type="button" x-on:click="sendToPos()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
+            <button type="button" x-on:click="sendToPos()" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
                 <flux:icon name="calculator" class="size-4" />
                 <span>Send to Walk-In POS</span>
             </button>
         @endif
     </x-workspace-header>
 
-    <main class="w-full max-w-7xl mx-auto px-4 sm:px-8 py-6 space-y-6 flex-1">
+    <main class="w-full max-w-7xl mx-auto px-4 sm:px-8 py-4 space-y-4 flex-1">
 
-    <template x-if="statusMessage">
-        <div class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300" x-text="statusMessage"></div>
-    </template>
-
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {{-- LEFT COLUMN: UPLOAD, WEBCAM, CROPPER & CONTROLS --}}
-        <div class="lg:col-span-5 min-w-0 space-y-5">
-            <div class="pq-card p-5 space-y-4">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                    <h2 class="text-sm font-extrabold text-slate-900 dark:text-white">1. Portrait / Photo Source</h2>
-                    <span
-                        class="px-2.5 py-1 rounded-lg text-[11px] font-bold"
-                        :class="{
-                            'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300': dpiStats.tone === 'success',
-                            'bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/60 dark:text-amber-300': dpiStats.tone === 'warning',
-                            'bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/60 dark:text-rose-300': dpiStats.tone === 'danger',
-                            'bg-slate-100 text-slate-600 border border-slate-200 dark:bg-slate-800 dark:text-slate-300': dpiStats.tone === 'neutral',
-                        }"
-                        x-text="dpiStats.label"
-                    ></span>
-                </div>
-
-                <div class="flex flex-wrap items-center gap-2">
-                    <label class="flex-1 text-center px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:border-blue-600 text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 text-xs font-bold transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5">
-                        <flux:icon name="arrow-up-tray" class="size-4" />
-                        <span>Upload Photo (JPG / PNG)</span>
-                        <input type="file" accept="image/png,image/jpeg,image/webp" class="hidden" x-on:change="handleFile($event)" />
-                    </label>
-                    <button type="button" x-on:click="toggleCamera()" class="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:border-blue-600 text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 text-xs font-bold transition-colors inline-flex items-center gap-1.5 cursor-pointer">
-                        <flux:icon name="camera" class="size-4" />
-                        <span x-text="cameraActive ? 'Close Camera' : 'Webcam'"></span>
+        {{-- ABOVE-THE-FOLD TOP QUICK-PRESET BAR (1-CLICK COUNTER SWITCHING) --}}
+        <div class="pq-card px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+            <div class="flex items-center gap-1.5 overflow-x-auto max-w-full py-0.5">
+                <template x-for="(pkg, idx) in packages" :key="pkg.key">
+                    <button
+                        type="button"
+                        x-on:click="selectPreset(pkg.key)"
+                        :title="pkg.name + ' (' + (pkg.slots_summary || pkg.subtitle) + ')'"
+                        class="shrink-0 px-2.5 py-1.5 rounded-lg border text-xs font-bold transition-colors inline-flex items-center gap-1.5 cursor-pointer tabular-nums"
+                        :class="orderMode === 'rush_id_package' && packageKey === pkg.key
+                            ? 'border-blue-600 bg-blue-600 text-white shadow-xs'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-blue-500 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'"
+                    >
+                        <span x-text="shortPresetLabel(pkg, idx)"></span>
+                        <span
+                            class="text-[10px] px-1 py-0.5 rounded font-bold"
+                            :class="orderMode === 'rush_id_package' && packageKey === pkg.key ? 'bg-blue-500/70 text-white' : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'"
+                            x-text="pkg.sheet_size"
+                        ></span>
+                        <span
+                            class="text-[11px]"
+                            :class="orderMode === 'rush_id_package' && packageKey === pkg.key ? 'text-blue-100' : 'text-slate-500 dark:text-slate-400'"
+                            x-text="'₱' + Number(pkg.price).toFixed(0)"
+                        ></span>
                     </button>
-                </div>
-
-                <template x-if="cameraError">
-                    <p class="text-xs font-semibold text-rose-600 dark:text-rose-400" x-text="cameraError"></p>
                 </template>
-
-                <template x-if="cameraActive">
-                    <div class="space-y-2 p-3 rounded-xl bg-slate-950 text-center">
-                        <video x-ref="cameraVideo" autoplay playsinline class="w-full rounded-lg max-h-56 object-cover mx-auto"></video>
-                        <button type="button" x-on:click="captureSnapshot()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer">
-                            Capture Portrait
-                        </button>
-                    </div>
-                </template>
-
-                {{-- Interactive Drag-Crop Canvas --}}
-                <div class="flex flex-col items-center gap-3">
-                    <canvas
-                        x-ref="cropCanvas"
-                        width="280"
-                        height="280"
-                        x-on:mousedown="startDrag($event)"
-                        x-on:mousemove="onDrag($event)"
-                        class="rounded-2xl border-2 border-slate-300 dark:border-slate-700 shadow-xs cursor-move bg-white select-none max-w-full h-auto"
-                    ></canvas>
-                    <p class="text-[11px] text-slate-500">Drag inside the frame to position eyes on the green guide line.</p>
-                </div>
-
-                {{-- Sliders --}}
-                <div class="grid grid-cols-2 gap-3 text-xs">
-                    <div>
-                        <div class="flex justify-between font-bold text-slate-600 dark:text-slate-400 mb-1">
-                            <span>Zoom</span>
-                            <span class="tabular-nums" x-text="Math.round(zoom * 100) + '%'"></span>
-                        </div>
-                        <input type="range" min="1" max="3" step="0.05" x-model="zoom" x-on:input="redraw()" class="w-full accent-blue-600" />
-                    </div>
-                    <div>
-                        <div class="flex justify-between font-bold text-slate-600 dark:text-slate-400 mb-1">
-                            <span>Rotate</span>
-                            <span class="tabular-nums" x-text="rotateDeg + '°'"></span>
-                        </div>
-                        <input type="range" min="-15" max="15" step="1" x-model="rotateDeg" x-on:input="redraw()" class="w-full accent-blue-600" />
-                    </div>
-                    <div>
-                        <div class="flex justify-between font-bold text-slate-600 dark:text-slate-400 mb-1">
-                            <span>Brightness</span>
-                            <span class="tabular-nums" x-text="brightness + '%'"></span>
-                        </div>
-                        <input type="range" min="70" max="135" step="1" x-model="brightness" x-on:input="redraw()" class="w-full accent-blue-600" />
-                    </div>
-                    <div>
-                        <div class="flex justify-between font-bold text-slate-600 dark:text-slate-400 mb-1">
-                            <span>Contrast</span>
-                            <span class="tabular-nums" x-text="contrast + '%'"></span>
-                        </div>
-                        <input type="range" min="70" max="135" step="1" x-model="contrast" x-on:input="redraw()" class="w-full accent-blue-600" />
-                    </div>
-                </div>
-
-                <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-800 text-xs">
-                    <label class="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
-                        <input type="checkbox" x-model="showFaceGuide" x-on:change="redraw()" class="rounded border-slate-300 text-blue-600" />
-                        <span>Face Guide</span>
-                    </label>
-                    <label class="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
-                        <input type="checkbox" x-model="showCutMarks" x-on:change="redraw()" class="rounded border-slate-300 text-blue-600" />
-                        <span>Cut Marks</span>
-                    </label>
-                    <button type="button" x-on:click="resetAdjustments()" class="text-xs font-bold text-blue-600 hover:underline cursor-pointer">Reset Crop</button>
-                </div>
             </div>
 
-            {{-- MODE & LAYOUT CONTROLS --}}
-            <div class="pq-card p-5 space-y-4">
-                <h2 class="text-sm font-extrabold text-slate-900 dark:text-white">2. Gang-Sheet Layout &amp; Format</h2>
+            <div class="flex items-center gap-1.5 shrink-0 border-t sm:border-t-0 sm:border-l border-slate-200 dark:border-slate-800 pt-2 sm:pt-0 sm:pl-2.5">
+                <button
+                    type="button"
+                    x-on:click="orderMode = 'rush_id_custom_mix'; syncPackage()"
+                    class="px-2.5 py-1.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer"
+                    :class="orderMode === 'rush_id_custom_mix'
+                        ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-500'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'"
+                >
+                    Custom Mix
+                </button>
+                <button
+                    type="button"
+                    x-on:click="orderMode = 'photo_print'; syncPackage()"
+                    class="px-2.5 py-1.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer"
+                    :class="orderMode === 'photo_print'
+                        ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-500'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'"
+                >
+                    Photo Prints
+                </button>
+            </div>
+        </div>
 
-                <div class="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-950 text-xs font-bold">
-                    <button type="button" x-on:click="orderMode = 'rush_id_package'; syncPackage()" class="py-2 rounded-lg transition-colors cursor-pointer" :class="orderMode === 'rush_id_package' ? 'bg-white dark:bg-slate-800 text-blue-700 dark:text-blue-400 shadow-xs' : 'text-slate-600 dark:text-slate-400'">ID Packages</button>
-                    <button type="button" x-on:click="orderMode = 'rush_id_custom_mix'; syncPackage()" class="py-2 rounded-lg transition-colors cursor-pointer" :class="orderMode === 'rush_id_custom_mix' ? 'bg-white dark:bg-slate-800 text-blue-700 dark:text-blue-400 shadow-xs' : 'text-slate-600 dark:text-slate-400'">Custom Mix</button>
-                    <button type="button" x-on:click="orderMode = 'photo_print'; syncPackage()" class="py-2 rounded-lg transition-colors cursor-pointer" :class="orderMode === 'photo_print' ? 'bg-white dark:bg-slate-800 text-blue-700 dark:text-blue-400 shadow-xs' : 'text-slate-600 dark:text-slate-400'">Photo Prints</button>
-                </div>
+        <template x-if="statusMessage">
+            <div class="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300 flex items-center justify-between gap-2">
+                <span x-text="statusMessage"></span>
+                <button type="button" x-on:click="statusMessage = ''" class="text-emerald-700 hover:text-emerald-900 dark:text-emerald-400 cursor-pointer" aria-label="Dismiss">
+                    <flux:icon name="x-mark" class="size-3.5" />
+                </button>
+            </div>
+        </template>
 
-                {{-- ID PACKAGE SELECTOR --}}
-                <div x-show="orderMode === 'rush_id_package'" class="space-y-2">
-                    <template x-for="pkg in packages" :key="pkg.key">
-                        <button
-                            type="button"
-                            x-on:click="packageKey = pkg.key; syncPackage()"
-                            class="w-full p-3 rounded-xl border text-left transition-colors flex items-center justify-between gap-3 cursor-pointer"
-                            :class="packageKey === pkg.key ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/40 dark:border-blue-500' : 'border-slate-200 dark:border-slate-800 hover:border-slate-300'"
-                        >
-                            <div>
-                                <p class="text-xs font-extrabold text-slate-900 dark:text-white" x-text="pkg.name"></p>
-                                <p class="text-[11px] text-slate-500 dark:text-slate-400" x-text="pkg.subtitle + ' · ' + pkg.sheet_size + ' Sheet'"></p>
-                            </div>
-                            <span class="text-xs font-extrabold tabular-nums text-blue-700 dark:text-blue-400" x-text="'₱' + Number(pkg.price).toFixed(2)"></span>
+        {{-- COMPACT SPLIT WORKSPACE (BOTH CROPPER & 300 DPI SHEET ABOVE THE FOLD AT 1440x900) --}}
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {{-- LEFT 5 COLS: DROP/PASTE PORTRAIT CROPPER + QUICK TOOLS --}}
+            <div class="lg:col-span-5 min-w-0 space-y-4">
+                <div class="pq-card p-4 space-y-3.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h2 class="text-sm font-bold text-slate-900 dark:text-white">Portrait Cropper</h2>
+                        <span
+                            class="px-2 py-0.5 rounded-md text-[11px] font-bold tabular-nums"
+                            :class="{
+                                'pq-badge-success': dpiStats.tone === 'success',
+                                'pq-badge-warning': dpiStats.tone === 'warning',
+                                'pq-badge-danger': dpiStats.tone === 'danger',
+                                'pq-badge-neutral': dpiStats.tone === 'neutral',
+                            }"
+                            x-text="dpiStats.label"
+                        ></span>
+                    </div>
+
+                    {{-- Source Actions: Upload, Webcam & Ctrl+V Paste Hint --}}
+                    <div class="flex flex-wrap items-center gap-2">
+                        <label class="flex-1 text-center px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:border-blue-600 text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 text-xs font-semibold transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5">
+                            <flux:icon name="arrow-up-tray" class="size-3.5" />
+                            <span>Upload Photo</span>
+                            <input type="file" accept="image/png,image/jpeg,image/webp" class="hidden" x-on:change="handleFile($event)" />
+                        </label>
+                        <button type="button" x-on:click="toggleCamera()" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:border-blue-600 text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer">
+                            <flux:icon name="camera" class="size-3.5" />
+                            <span x-text="cameraActive ? 'Close' : 'Webcam'"></span>
                         </button>
+                        <span class="px-2.5 py-1.5 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-[11px] font-semibold text-slate-600 dark:text-slate-400 inline-flex items-center gap-1" title="Copy any portrait from Messenger, Viber, or Facebook and press Ctrl+V anywhere">
+                            <flux:icon name="clipboard-document" class="size-3.5" />
+                            <span>Ctrl+V Paste</span>
+                        </span>
+                    </div>
+
+                    <template x-if="cameraError">
+                        <p class="text-xs font-semibold text-rose-600 dark:text-rose-400" x-text="cameraError"></p>
                     </template>
-                </div>
 
-                {{-- CUSTOM MIX COUNTS --}}
-                <div x-show="orderMode === 'rush_id_custom_mix'" class="space-y-3">
-                    <div class="grid grid-cols-2 gap-3 text-xs">
+                    <template x-if="cameraActive">
+                        <div class="space-y-2 p-2.5 rounded-xl bg-slate-950 text-center">
+                            <video x-ref="cameraVideo" autoplay playsinline class="w-full rounded-lg max-h-48 object-cover mx-auto"></video>
+                            <button type="button" x-on:click="captureSnapshot()" class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer">
+                                Capture Portrait
+                            </button>
+                        </div>
+                    </template>
+
+                    {{-- Drag-and-Drop + Interactive Crop Canvas --}}
+                    <div
+                        x-on:dragover.prevent="dropActive = true"
+                        x-on:dragleave="dropActive = false"
+                        x-on:drop.prevent="handleDrop($event)"
+                        class="flex flex-col items-center gap-2 rounded-xl border-2 border-dashed p-3 transition-colors"
+                        :class="dropActive ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/40' : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50'"
+                    >
+                        <canvas
+                            x-ref="cropCanvas"
+                            width="236"
+                            height="236"
+                            x-on:mousedown="startDrag($event)"
+                            x-on:mousemove="onDrag($event)"
+                            class="rounded-xl border border-slate-300 dark:border-slate-700 shadow-xs cursor-move bg-white select-none max-w-full h-auto"
+                        ></canvas>
+                        <p class="text-[11px] text-slate-500 dark:text-slate-400 text-center">
+                            Drag portrait to align eyes on the green guide, drop an image here, or press <kbd class="px-1 py-0.5 rounded bg-slate-200 dark:bg-slate-800 font-semibold text-[10px]">Ctrl+V</kbd>.
+                        </p>
+                    </div>
+
+                    {{-- 1-Click Counter Quick Tools: Rotate 90°, Auto-Brighten (+10%), Guides, Reset --}}
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center gap-1.5">
+                            <button
+                                type="button"
+                                x-on:click="rotate90()"
+                                class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:border-blue-600 text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                                <flux:icon name="arrow-path" class="size-3.5" />
+                                <span>Rotate 90&deg;</span>
+                            </button>
+                            <button
+                                type="button"
+                                x-on:click="toggleAutoBrighten()"
+                                class="px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                                :class="autoBrightActive
+                                    ? 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                                    : 'border-slate-300 bg-white hover:border-blue-600 text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'"
+                            >
+                                <flux:icon name="sun" class="size-3.5" />
+                                <span>Auto-Brighten (+10%)</span>
+                            </button>
+                        </div>
+                        <button type="button" x-on:click="resetAdjustments()" class="text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400 cursor-pointer">
+                            Reset Crop
+                        </button>
+                    </div>
+
+                    {{-- Fine Sliders --}}
+                    <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
                         <div>
-                            <label class="block font-bold text-slate-600 dark:text-slate-400 mb-1">2x2 in (pcs)</label>
-                            <input type="number" min="0" max="40" x-model.number="slots['2x2']" x-on:input="redraw()" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 tabular-nums font-bold" />
+                            <div class="flex justify-between font-semibold text-slate-600 dark:text-slate-400 mb-0.5">
+                                <span>Zoom</span>
+                                <span class="tabular-nums" x-text="Math.round(zoom * 100) + '%'"></span>
+                            </div>
+                            <input type="range" min="1" max="3" step="0.05" x-model="zoom" x-on:input="redraw()" class="w-full accent-blue-600" />
                         </div>
                         <div>
-                            <label class="block font-bold text-slate-600 dark:text-slate-400 mb-1">1x1 in (pcs)</label>
-                            <input type="number" min="0" max="60" x-model.number="slots['1x1']" x-on:input="redraw()" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 tabular-nums font-bold" />
+                            <div class="flex justify-between font-semibold text-slate-600 dark:text-slate-400 mb-0.5">
+                                <span>Straighten</span>
+                                <span class="tabular-nums" x-text="totalRotateDeg + '°'"></span>
+                            </div>
+                            <input type="range" min="-15" max="15" step="1" x-model="fineRotateDeg" x-on:input="redraw()" class="w-full accent-blue-600" />
                         </div>
                         <div>
-                            <label class="block font-bold text-slate-600 dark:text-slate-400 mb-1">Passport 35x45mm</label>
-                            <input type="number" min="0" max="40" x-model.number="slots['passport_35x45']" x-on:input="redraw()" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 tabular-nums font-bold" />
+                            <div class="flex justify-between font-semibold text-slate-600 dark:text-slate-400 mb-0.5">
+                                <span>Brightness</span>
+                                <span class="tabular-nums" x-text="brightness + '%'"></span>
+                            </div>
+                            <input type="range" min="70" max="135" step="1" x-model="brightness" x-on:input="autoBrightActive = false; redraw()" class="w-full accent-blue-600" />
                         </div>
                         <div>
-                            <label class="block font-bold text-slate-600 dark:text-slate-400 mb-1">1.5x1.5 in (pcs)</label>
-                            <input type="number" min="0" max="40" x-model.number="slots['1.5x1.5']" x-on:input="redraw()" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 tabular-nums font-bold" />
+                            <div class="flex justify-between font-semibold text-slate-600 dark:text-slate-400 mb-0.5">
+                                <span>Contrast</span>
+                                <span class="tabular-nums" x-text="contrast + '%'"></span>
+                            </div>
+                            <input type="range" min="70" max="135" step="1" x-model="contrast" x-on:input="autoBrightActive = false; redraw()" class="w-full accent-blue-600" />
                         </div>
                     </div>
-                    <div class="flex items-center gap-2 text-xs">
-                        <span class="font-bold text-slate-600 dark:text-slate-400">Sheet Size:</span>
-                        <button type="button" x-on:click="sheetSize = '4R'; redraw()" class="px-3 py-1.5 rounded-lg font-bold cursor-pointer" :class="sheetSize === '4R' ? 'bg-blue-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'">4R (4x6")</button>
-                        <button type="button" x-on:click="sheetSize = 'A4'; redraw()" class="px-3 py-1.5 rounded-lg font-bold cursor-pointer" :class="sheetSize === 'A4' ? 'bg-blue-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'">A4 Sheet</button>
+
+                    <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-800 text-xs">
+                        <div class="flex items-center gap-4">
+                            <label class="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                                <input type="checkbox" x-model="showFaceGuide" x-on:change="redraw()" class="rounded border-slate-300 text-blue-600" />
+                                <span>Face Guide</span>
+                            </label>
+                            <label class="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                                <input type="checkbox" x-model="showCutMarks" x-on:change="redraw()" class="rounded border-slate-300 text-blue-600" />
+                                <span>Cut Marks</span>
+                            </label>
+                        </div>
+
+                        <label x-show="orderMode !== 'photo_print'" class="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                            <input type="checkbox" x-model="includeNametag" x-on:change="redraw()" class="rounded border-slate-300 text-blue-600" />
+                            <span>Nametag</span>
+                        </label>
+                    </div>
+
+                    <div x-show="orderMode !== 'photo_print' && includeNametag" x-cloak>
+                        <input
+                            type="text"
+                            x-model="nametagText"
+                            x-on:input="redraw()"
+                            placeholder="DELA CRUZ, JUAN M."
+                            maxlength="40"
+                            class="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs uppercase font-bold tracking-wide"
+                        />
                     </div>
                 </div>
 
-                {{-- PHOTO PRINT SELECTOR --}}
-                <div x-show="orderMode === 'photo_print'" class="space-y-3 text-xs">
+                {{-- CONTEXTUAL MODE DRAWER (SHOWN FOR CUSTOM MIX OR PHOTO PRINTS) --}}
+                <div x-show="orderMode === 'rush_id_custom_mix'" x-cloak class="pq-card p-4 space-y-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Custom Mix Counts</h3>
+                        <div class="inline-flex rounded-lg bg-slate-100 dark:bg-slate-800 p-0.5 text-xs font-bold">
+                            <button type="button" x-on:click="sheetSize = '4R'; redraw()" class="px-2.5 py-1 rounded-md cursor-pointer" :class="sheetSize === '4R' ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-400 shadow-xs' : 'text-slate-600 dark:text-slate-400'">4R</button>
+                            <button type="button" x-on:click="sheetSize = 'A4'; redraw()" class="px-2.5 py-1 rounded-md cursor-pointer" :class="sheetSize === 'A4' ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-400 shadow-xs' : 'text-slate-600 dark:text-slate-400'">A4</button>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2.5 text-xs">
+                        @foreach ([
+                            ['key' => '2x2', 'label' => '2×2 in'],
+                            ['key' => '1x1', 'label' => '1×1 in'],
+                            ['key' => 'passport_35x45', 'label' => 'Passport'],
+                            ['key' => '1.5x1.5', 'label' => '1.5×1.5 in'],
+                        ] as $slotCtrl)
+                            <div class="flex items-center justify-between rounded-lg border border-slate-200 dark:border-slate-800 px-2.5 py-1.5" :class="(slots['{{ $slotCtrl['key'] }}'] || 0) === 0 ? 'opacity-60' : ''">
+                                <span class="font-bold text-slate-700 dark:text-slate-300">{{ $slotCtrl['label'] }}</span>
+                                <div class="inline-flex items-center gap-1">
+                                    <button type="button" x-on:click="adjustSlot('{{ $slotCtrl['key'] }}', -1)" class="size-6 rounded border border-slate-300 dark:border-slate-700 font-bold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">&minus;</button>
+                                    <span class="w-6 text-center font-extrabold tabular-nums" x-text="slots['{{ $slotCtrl['key'] }}'] || 0"></span>
+                                    <button type="button" x-on:click="adjustSlot('{{ $slotCtrl['key'] }}', 1)" class="size-6 rounded border border-slate-300 dark:border-slate-700 font-bold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">+</button>
+                                </div>
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+
+                <div x-show="orderMode === 'photo_print'" x-cloak class="pq-card p-4 space-y-3 text-xs">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Photo Print Options</h3>
                     <div>
-                        <label class="block font-bold text-slate-600 dark:text-slate-400 mb-1">Photo Size</label>
-                        <select x-model="photoSizeKey" x-on:change="syncPackage()" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 font-bold">
+                        <label class="block font-semibold text-slate-600 dark:text-slate-400 mb-1">Photo Size</label>
+                        <select x-model="photoSizeKey" x-on:change="syncPackage()" class="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 font-semibold">
                             <template x-for="sz in photoSizes" :key="sz.key">
                                 <option :value="sz.key" x-text="sz.name + ' — ₱' + Number(sz.price).toFixed(2)"></option>
                             </template>
@@ -486,12 +665,12 @@ new #[Title('Counter Rush ID & Photo Layout Studio')] class extends Component
                     </div>
                     <div class="grid grid-cols-2 gap-3">
                         <div>
-                            <label class="block font-bold text-slate-600 dark:text-slate-400 mb-1">Copies (pcs)</label>
-                            <input type="number" min="1" max="200" x-model.number="copiesCount" x-on:input="redraw()" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 tabular-nums font-bold" />
+                            <label class="block font-semibold text-slate-600 dark:text-slate-400 mb-1">Copies (pcs)</label>
+                            <input type="number" min="1" max="200" x-model.number="copiesCount" x-on:input="redraw()" class="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-right tabular-nums font-bold" />
                         </div>
                         <div>
-                            <label class="block font-bold text-slate-600 dark:text-slate-400 mb-1">Crop / Fit Mode</label>
-                            <select x-model="fitMode" x-on:change="redraw()" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 font-bold">
+                            <label class="block font-semibold text-slate-600 dark:text-slate-400 mb-1">Crop / Fit Mode</label>
+                            <select x-model="fitMode" x-on:change="redraw()" class="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 font-semibold">
                                 <option value="fill">Fill Frame (Borderless)</option>
                                 <option value="fit">Fit Entire Image</option>
                                 <option value="white_border">White Border (3mm)</option>
@@ -499,43 +678,35 @@ new #[Title('Counter Rush ID & Photo Layout Studio')] class extends Component
                         </div>
                     </div>
                 </div>
+            </div>
 
-                {{-- NAMETAG OVERLAY (ID MODES) --}}
-                <div x-show="orderMode !== 'photo_print'" class="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2 text-xs">
-                    <label class="inline-flex items-center gap-2 font-bold text-slate-700 dark:text-slate-300 cursor-pointer">
-                        <input type="checkbox" x-model="includeNametag" x-on:change="redraw()" class="rounded border-slate-300 text-blue-600" />
-                        <span>Add Nametag Strip (PRC / School Forms)</span>
-                    </label>
-                    <input
-                        x-show="includeNametag"
-                        type="text"
-                        x-model="nametagText"
-                        x-on:input="redraw()"
-                        placeholder="DELA CRUZ, JUAN M."
-                        maxlength="40"
-                        class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs uppercase font-bold tracking-wide"
-                    />
+            {{-- RIGHT 7 COLS: LIVE 300 DPI GANG-SHEET PREVIEW WITH UTILIZATION % --}}
+            <div class="lg:col-span-7 min-w-0 pq-card p-4 sm:p-5 space-y-3.5 lg:sticky lg:top-20">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="min-w-0">
+                        <h2 class="text-sm font-bold text-slate-900 dark:text-white truncate">
+                            <span x-text="orderMode === 'rush_id_package' && currentPackage ? currentPackage.name : (orderMode === 'photo_print' && currentPhotoSpec ? currentPhotoSpec.name : 'Custom Gang Sheet')"></span>
+                        </h2>
+                        <p class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                            <span x-show="orderMode === 'rush_id_package' && currentPackage" x-text="currentPackage?.slots_summary || ''"></span>
+                            <span x-show="orderMode !== 'rush_id_package'">Exact 300 DPI proportional print matrix ready for Epson photo output.</span>
+                        </p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5 text-xs font-bold tabular-nums">
+                        <span class="pq-badge-info" x-text="sheetInfo.sheetSize + ' Sheet'"></span>
+                        <span class="pq-badge-neutral" x-text="sheetInfo.totalPlaced + ' pcs · ' + sheetInfo.sheetsCount + (sheetInfo.sheetsCount === 1 ? ' sheet' : ' sheets')"></span>
+                        <span
+                            class="px-2 py-0.5 rounded-md text-[11px] font-bold tabular-nums"
+                            :class="sheetInfo.sheetsCount > 1 ? 'pq-badge-danger' : ((sheetInfo.utilizationPct || 0) >= 75 ? 'pq-badge-success' : 'pq-badge-brand')"
+                            x-text="(sheetInfo.utilizationPct || 0) + '% Sheet Fill'"
+                        ></span>
+                    </div>
+                </div>
+
+                <div class="rounded-xl bg-slate-200/80 dark:bg-slate-950 p-4 sm:p-5 flex items-center justify-center min-h-[420px] border border-slate-300 dark:border-slate-800 overflow-auto">
+                    <canvas x-ref="sheetCanvas" class="bg-white shadow-lg rounded border border-slate-300 max-w-full max-h-[540px] h-auto"></canvas>
                 </div>
             </div>
         </div>
-
-        {{-- RIGHT COLUMN: LIVE 300 DPI GANG-SHEET PREVIEW --}}
-        <div class="lg:col-span-7 min-w-0 pq-card p-4 sm:p-6 space-y-4 lg:sticky lg:top-6">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                    <h2 class="text-sm font-extrabold text-slate-900 dark:text-white">Live 300 DPI Print Sheet Preview</h2>
-                    <p class="text-xs text-slate-500 dark:text-slate-400">Exact proportional print matrix ready for Epson EcoTank / photo printer output.</p>
-                </div>
-                <div class="flex items-center gap-2 text-xs font-bold tabular-nums">
-                    <span class="pq-badge-info" x-text="sheetInfo.sheetSize + ' Sheet'"></span>
-                    <span class="pq-badge-neutral" x-text="sheetInfo.totalPlaced + ' pcs · ' + sheetInfo.sheetsCount + (sheetInfo.sheetsCount === 1 ? ' sheet' : ' sheets')"></span>
-                </div>
-            </div>
-
-            <div class="rounded-2xl bg-slate-200/80 dark:bg-slate-950 p-6 flex items-center justify-center min-h-[480px] border border-slate-300 dark:border-slate-800 overflow-auto">
-                <canvas x-ref="sheetCanvas" class="bg-white shadow-xl rounded border border-slate-300 max-w-full max-h-[620px] h-auto"></canvas>
-            </div>
-        </div>
-    </div>
     </main>
 </div>
