@@ -17,7 +17,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 new #[Title('Sales & Financial Analytics Hub')] class extends Component {
     public function rendering(mixed $view): void
     {
-        $view->layout('layouts.blank');
+        $view->layout('layouts.app');
     }
 
     #[Url(as: 'tab', except: 'overview')]

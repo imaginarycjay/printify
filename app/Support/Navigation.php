@@ -3,7 +3,9 @@
 namespace App\Support;
 
 use App\Models\PrintShop;
+use App\Models\ShopMessage;
 use App\Models\User;
+use Illuminate\Support\Facades\Route;
 
 class Navigation
 {
@@ -166,6 +168,230 @@ class Navigation
                 'label' => __('Print shop owner'),
                 'href' => route('owner.register'),
                 'current' => $routeName === 'owner.register',
+            ],
+        ];
+    }
+
+    /**
+     * Resolve role-aware sidebar navigation groups for the authenticated PressQueue workspace shell.
+     *
+     * @return list<array{
+     *     heading: string,
+     *     items: list<array{label: string, href: string, icon: string, current: bool, badge: int|null}>
+     * }>
+     */
+    public static function sidebarGroups(User $user, ?string $routeName = null): array
+    {
+        $routeName ??= request()->route()?->getName();
+        $activeTab = request()->query('tab');
+        $unreadNotifications = $user->unreadNotifications()->count();
+        $unreadMessages = ShopMessage::unreadCountForUser($user);
+        $trackHref = Route::has('orders.track') ? route('orders.track') : route('shops.index');
+
+        if ($user->hasRole(User::ROLE_ADMIN)) {
+            return [
+                [
+                    'heading' => 'Governance',
+                    'items' => [
+                        [
+                            'label' => 'Tenant Governance',
+                            'href' => route('admin.shops'),
+                            'icon' => 'shield-check',
+                            'current' => $routeName === 'admin.shops',
+                            'badge' => null,
+                        ],
+                        [
+                            'label' => 'Storage & Quotas',
+                            'href' => route('admin.shops').'#storage-health',
+                            'icon' => 'server-stack',
+                            'current' => false,
+                            'badge' => null,
+                        ],
+                        [
+                            'label' => 'Notifications',
+                            'href' => route('notifications.index'),
+                            'icon' => 'bell',
+                            'current' => $routeName === 'notifications.index',
+                            'badge' => $unreadNotifications > 0 ? $unreadNotifications : null,
+                        ],
+                    ],
+                ],
+                [
+                    'heading' => 'Directory',
+                    'items' => [
+                        [
+                            'label' => 'Public Marketplace',
+                            'href' => route('shops.index'),
+                            'icon' => 'building-storefront',
+                            'current' => in_array($routeName, ['shops.index', 'shops.show'], true),
+                            'badge' => null,
+                        ],
+                    ],
+                ],
+            ];
+        }
+
+        if ($user->isOwner()) {
+            return [
+                [
+                    'heading' => 'Workspace',
+                    'items' => [
+                        [
+                            'label' => 'App Launcher',
+                            'href' => route('owner.dashboard'),
+                            'icon' => 'squares-2x2',
+                            'current' => $routeName === 'owner.dashboard',
+                            'badge' => null,
+                        ],
+                        [
+                            'label' => 'Notifications',
+                            'href' => route('notifications.index'),
+                            'icon' => 'bell',
+                            'current' => $routeName === 'notifications.index',
+                            'badge' => $unreadNotifications > 0 ? $unreadNotifications : null,
+                        ],
+                        [
+                            'label' => 'Messages',
+                            'href' => route('messages.index'),
+                            'icon' => 'chat-bubble-left-right',
+                            'current' => $routeName === 'messages.index',
+                            'badge' => $unreadMessages > 0 ? $unreadMessages : null,
+                        ],
+                    ],
+                ],
+                [
+                    'heading' => 'Shop Operations',
+                    'items' => [
+                        [
+                            'label' => 'Analytics & Reports',
+                            'href' => route('owner.analytics-hub'),
+                            'icon' => 'chart-bar',
+                            'current' => $routeName === 'owner.analytics-hub',
+                            'badge' => null,
+                        ],
+                        [
+                            'label' => 'Inventory Hub',
+                            'href' => route('owner.inventory-hub'),
+                            'icon' => 'cube',
+                            'current' => $routeName === 'owner.inventory-hub',
+                            'badge' => null,
+                        ],
+                        [
+                            'label' => 'Document Printing',
+                            'href' => route('owner.document-printing'),
+                            'icon' => 'document-text',
+                            'current' => $routeName === 'owner.document-printing',
+                            'badge' => null,
+                        ],
+                        [
+                            'label' => 'Thesis Binding',
+                            'href' => route('owner.thesis-binding'),
+                            'icon' => 'book-open',
+                            'current' => $routeName === 'owner.thesis-binding',
+                            'badge' => null,
+                        ],
+                        [
+                            'label' => 'Shop Settings & Printers',
+                            'href' => route('owner.platform'),
+                            'icon' => 'cog-6-tooth',
+                            'current' => $routeName === 'owner.platform',
+                            'badge' => null,
+                        ],
+                    ],
+                ],
+            ];
+        }
+
+        if ($user->isStaff()) {
+            return [
+                [
+                    'heading' => 'Production Floor',
+                    'items' => [
+                        [
+                            'label' => 'Production Queue',
+                            'href' => route('staff.dashboard'),
+                            'icon' => 'printer',
+                            'current' => in_array($routeName, ['staff.dashboard', 'staff.production-hub'], true),
+                            'badge' => null,
+                        ],
+                        [
+                            'label' => 'Notifications',
+                            'href' => route('notifications.index'),
+                            'icon' => 'bell',
+                            'current' => $routeName === 'notifications.index',
+                            'badge' => $unreadNotifications > 0 ? $unreadNotifications : null,
+                        ],
+                        [
+                            'label' => 'Messages',
+                            'href' => route('messages.index'),
+                            'icon' => 'chat-bubble-left-right',
+                            'current' => $routeName === 'messages.index',
+                            'badge' => $unreadMessages > 0 ? $unreadMessages : null,
+                        ],
+                        [
+                            'label' => 'Track / Claim Lookup',
+                            'href' => $trackHref,
+                            'icon' => 'magnifying-glass',
+                            'current' => $routeName === 'orders.track',
+                            'badge' => null,
+                        ],
+                    ],
+                ],
+            ];
+        }
+
+        return [
+            [
+                'heading' => 'Overview',
+                'items' => [
+                    [
+                        'label' => 'Dashboard',
+                        'href' => route('customer.dashboard'),
+                        'icon' => 'home',
+                        'current' => $routeName === 'customer.dashboard' && $activeTab !== 'orders',
+                        'badge' => null,
+                    ],
+                    [
+                        'label' => 'Notifications',
+                        'href' => route('notifications.index'),
+                        'icon' => 'bell',
+                        'current' => $routeName === 'notifications.index',
+                        'badge' => $unreadNotifications > 0 ? $unreadNotifications : null,
+                    ],
+                    [
+                        'label' => 'Messages',
+                        'href' => route('messages.index'),
+                        'icon' => 'chat-bubble-left-right',
+                        'current' => $routeName === 'messages.index',
+                        'badge' => $unreadMessages > 0 ? $unreadMessages : null,
+                    ],
+                ],
+            ],
+            [
+                'heading' => 'Printing & Orders',
+                'items' => [
+                    [
+                        'label' => 'My Orders',
+                        'href' => route('customer.dashboard', ['tab' => 'orders']),
+                        'icon' => 'shopping-bag',
+                        'current' => $routeName === 'customer.dashboard' && $activeTab === 'orders',
+                        'badge' => null,
+                    ],
+                    [
+                        'label' => 'Find Printing Shops',
+                        'href' => route('shops.index'),
+                        'icon' => 'building-storefront',
+                        'current' => in_array($routeName, ['shops.index', 'shops.show'], true),
+                        'badge' => null,
+                    ],
+                    [
+                        'label' => 'Track an Order',
+                        'href' => $trackHref,
+                        'icon' => 'magnifying-glass',
+                        'current' => $routeName === 'orders.track',
+                        'badge' => null,
+                    ],
+                ],
             ],
         ];
     }
@@ -392,6 +618,9 @@ class Navigation
             'appearance.edit',
             'user-password.edit',
             'two-factor.show',
+            'notifications.index',
+            'messages.index',
+            'orders.track',
         ], true)) {
             $home = self::workspaceHome($user);
 

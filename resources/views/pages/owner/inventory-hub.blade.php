@@ -10,7 +10,7 @@ use Livewire\Component;
 new class extends Component {
     public function rendering(mixed $view): void
     {
-        $view->layout('layouts.blank');
+        $view->layout('layouts.app');
     }
 
     public string $active_tab = 'overview';

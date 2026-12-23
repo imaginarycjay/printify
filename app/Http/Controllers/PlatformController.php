@@ -11,8 +11,11 @@ use App\Models\Printer;
 use App\Models\PrintShop;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\DirectPrintBridgeService;
 use App\Services\ProductionQueueService;
+use App\Services\QrCodeService;
 use App\Services\ReportService;
+use App\Services\StorageTelemetryService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -92,6 +95,8 @@ class PlatformController extends Controller
             'max_retention_days' => ['required', 'integer', 'gte:min_retention_days', 'max:365'],
             'default_retention_days' => ['required', 'integer', 'gte:min_retention_days', 'lte:max_retention_days'],
             'max_upload_mb' => ['required', 'integer', 'min:1', 'max:250'],
+            'default_shop_storage_quota_mb' => ['nullable', 'integer', 'min:10', 'max:102400'],
+            'storage_warning_threshold_percent' => ['nullable', 'integer', 'min:50', 'max:99'],
         ]);
 
         $settings = PlatformSetting::current();
@@ -100,6 +105,8 @@ class PlatformController extends Controller
             'default_retention_days' => $settings->default_retention_days,
             'max_retention_days' => $settings->max_retention_days,
             'max_upload_mb' => $settings->max_upload_mb,
+            'default_shop_storage_quota_mb' => $settings->default_shop_storage_quota_mb,
+            'storage_warning_threshold_percent' => $settings->storage_warning_threshold_percent,
         ];
 
         $settings->update([
@@ -107,6 +114,8 @@ class PlatformController extends Controller
             'max_retention_days' => (int) $data['max_retention_days'],
             'default_retention_days' => (int) $data['default_retention_days'],
             'max_upload_mb' => (int) $data['max_upload_mb'],
+            'default_shop_storage_quota_mb' => isset($data['default_shop_storage_quota_mb']) ? (int) $data['default_shop_storage_quota_mb'] : $settings->default_shop_storage_quota_mb,
+            'storage_warning_threshold_percent' => isset($data['storage_warning_threshold_percent']) ? (int) $data['storage_warning_threshold_percent'] : $settings->storage_warning_threshold_percent,
             'updated_by' => $request->user()?->id,
         ]);
 
@@ -121,12 +130,54 @@ class PlatformController extends Controller
                     'default_retention_days' => $settings->default_retention_days,
                     'max_retention_days' => $settings->max_retention_days,
                     'max_upload_mb' => $settings->max_upload_mb,
+                    'default_shop_storage_quota_mb' => $settings->default_shop_storage_quota_mb,
+                    'storage_warning_threshold_percent' => $settings->storage_warning_threshold_percent,
                 ],
             ],
             ipAddress: $request->ip(),
         );
 
-        return back()->with('status', 'Global platform retention policy updated.');
+        return back()->with('status', 'Global platform retention & storage policy updated.');
+    }
+
+    public function purgeStorage(Request $request, StorageTelemetryService $storageTelemetryService): RedirectResponse
+    {
+        $shopId = $request->filled('print_shop_id') ? $request->integer('print_shop_id') : null;
+        $result = $storageTelemetryService->purgeExpiredFiles($shopId, $request->user());
+        $freedLabel = StorageTelemetryService::formatBytes($result['freed_bytes']);
+
+        return back()->with(
+            'status',
+            $result['purged_files'] > 0
+                ? "Purged {$result['purged_files']} expired artwork file(s) and reclaimed {$freedLabel}."
+                : 'No completed orders have expired artwork files ready to purge right now.'
+        );
+    }
+
+    public function updateShopQuota(Request $request, PrintShop $shop, AuditLogger $auditLogger): RedirectResponse
+    {
+        $data = $request->validate([
+            'storage_quota_mb' => ['nullable', 'integer', 'min:1', 'max:102400'],
+        ]);
+
+        $previous = $shop->storage_quota_mb;
+        $shop->update([
+            'storage_quota_mb' => isset($data['storage_quota_mb']) ? (int) $data['storage_quota_mb'] : null,
+        ]);
+
+        $auditLogger->log(
+            action: 'shop.storage_quota_updated',
+            auditable: $shop,
+            printShopId: $shop->id,
+            actor: $request->user(),
+            metadata: [
+                'previous_quota_mb' => $previous,
+                'new_quota_mb' => $shop->storage_quota_mb,
+            ],
+            ipAddress: $request->ip(),
+        );
+
+        return back()->with('status', "Updated storage quota for {$shop->name}.");
     }
 
     public function saveShop(Request $request): RedirectResponse
@@ -173,6 +224,8 @@ class PlatformController extends Controller
             'supported_sizes_input' => ['nullable', 'string', 'max:255'],
             'status' => ['nullable', 'in:online,maintenance,offline'],
             'is_wide_format' => ['nullable', 'boolean'],
+            'connection_mode' => ['nullable', 'in:browser,bridge'],
+            'bridge_device_name' => ['nullable', 'string', 'max:160'],
         ]);
 
         $sizes = array_values(array_filter(array_map(
@@ -186,6 +239,10 @@ class PlatformController extends Controller
             'supported_sizes' => $sizes !== [] ? $sizes : null,
             'status' => $data['status'] ?? Printer::STATUS_ONLINE,
             'is_wide_format' => $request->boolean('is_wide_format'),
+            'connection_mode' => $data['connection_mode'] ?? Printer::CONNECTION_BROWSER,
+            'bridge_device_name' => isset($data['bridge_device_name']) && trim((string) $data['bridge_device_name']) !== ''
+                ? trim((string) $data['bridge_device_name'])
+                : null,
         ]);
 
         return back()->with('status', 'Printer workstation added to shop fleet.');
@@ -202,6 +259,8 @@ class PlatformController extends Controller
             'status' => ['required', 'in:online,maintenance,offline'],
             'target_printer_id' => ['nullable', 'integer'],
             'is_wide_format' => ['nullable', 'boolean'],
+            'connection_mode' => ['nullable', 'in:browser,bridge'],
+            'bridge_device_name' => ['nullable', 'string', 'max:160'],
         ]);
 
         $updates = [];
@@ -217,6 +276,14 @@ class PlatformController extends Controller
         }
         if ($request->exists('is_wide_format')) {
             $updates['is_wide_format'] = $request->boolean('is_wide_format');
+        }
+        if (isset($data['connection_mode'])) {
+            $updates['connection_mode'] = $data['connection_mode'];
+        }
+        if ($request->exists('bridge_device_name')) {
+            $updates['bridge_device_name'] = isset($data['bridge_device_name']) && trim((string) $data['bridge_device_name']) !== ''
+                ? trim((string) $data['bridge_device_name'])
+                : null;
         }
         if ($updates !== []) {
             $printer->update($updates);
@@ -236,6 +303,24 @@ class PlatformController extends Controller
             : 'Printer configuration updated.';
 
         return back()->with('status', $message);
+    }
+
+    public function rotatePrinterBridgeToken(
+        Request $request,
+        Printer $printer,
+        DirectPrintBridgeService $bridgeService,
+    ): RedirectResponse {
+        $shop = $request->user()?->operationalShop();
+        abort_unless($shop !== null && $printer->print_shop_id === $shop->id, 403);
+
+        /** @var User $actor */
+        $actor = $request->user();
+        $rawToken = $bridgeService->generatePairingToken($printer, $actor);
+
+        return back()
+            ->with('status', "Generated new Local Print Bridge token for {$printer->name}. Copy it now—it will not be shown again.")
+            ->with('bridge_token_plaintext', $rawToken)
+            ->with('bridge_token_printer_id', $printer->id);
     }
 
     public function destroyPrinter(Request $request, Printer $printer): RedirectResponse
@@ -363,21 +448,29 @@ class PlatformController extends Controller
         return Storage::disk('local')->download($path);
     }
 
-    public function receipt(Request $request, Order $order): View|Response
+    public function receipt(Request $request, Order $order, QrCodeService $qrCodeService): View|Response
     {
         Gate::authorize('view', $order);
         $order->loadMissing(['printShop', 'customer', 'items', 'payments.verifiedBy']);
+
+        $claimCode = $order->tracking_code ?: $order->order_number;
+        $trackingUrl = route('orders.track', ['code' => $claimCode]);
+        $qrDataUri = $qrCodeService->renderSvgDataUri($trackingUrl);
 
         if ($request->query('format') === 'pdf') {
             return Pdf::loadView('receipts.official-receipt', [
                 'order' => $order,
                 'isPdf' => true,
+                'trackingUrl' => $trackingUrl,
+                'qrDataUri' => $qrDataUri,
             ])->download('OR-'.$order->order_number.'.pdf');
         }
 
         return view('receipts.official-receipt', [
             'order' => $order,
             'isPdf' => false,
+            'trackingUrl' => $trackingUrl,
+            'qrDataUri' => $qrDataUri,
         ]);
     }
 

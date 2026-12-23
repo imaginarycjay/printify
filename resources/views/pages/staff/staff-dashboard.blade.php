@@ -6,9 +6,11 @@ use App\Models\OrderItem;
 use App\Models\Payment;
 use App\Models\Printer;
 use App\Models\PrintShop;
+use App\Models\PrintSpoolJob;
 use App\Models\SpecRevision;
 use App\Models\StockMovement;
 use App\Models\User;
+use App\Services\DirectPrintBridgeService;
 use App\Services\InventoryDeductionService;
 use App\Services\PaymentService;
 use App\Services\ProductionQueueService;
@@ -23,10 +25,11 @@ use Livewire\Component;
 new #[Title('Production Operations Hub')] class extends Component {
     public function rendering(mixed $view): void
     {
-        $view->layout('layouts.blank');
+        $view->layout('layouts.app');
     }
 
     public string $searchQuery = '';
+    public string $claimLookupCode = '';
     public string $selectedService = 'all'; // all, thesis_binding, document_printing
     public string $selectedFilter = 'all'; // all, rush_only, cover_only, full_package, hardbound, softbound, ring_bind, folder, staple, loose
     public string $selectedView = 'kanban'; // kanban, list
@@ -553,6 +556,61 @@ new #[Title('Production Operations Hub')] class extends Component {
         Flux::toast(text: 'Item shifted to Full Package (Shop Paper) with recalculated total and locked BOM stock.', heading: 'Shifted to Shop Paper', variant: 'success');
     }
 
+    public function lookupClaimCode(): void
+    {
+        $shop = $this->shop;
+        $code = strtoupper(trim($this->claimLookupCode));
+        if (! $shop || $code === '') {
+            return;
+        }
+
+        $order = Order::query()
+            ->where('print_shop_id', $shop->id)
+            ->where(function ($q) use ($code): void {
+                $q->whereRaw('UPPER(tracking_code) = ?', [$code])
+                    ->orWhereRaw('UPPER(order_number) = ?', [$code]);
+            })
+            ->first();
+
+        if (! $order instanceof Order) {
+            Flux::toast(text: "No order found for claim code {$code} in this shop.", heading: 'Claim Code Not Found', variant: 'warning');
+
+            return;
+        }
+
+        $this->claimLookupCode = '';
+        $this->viewJobTicket($order->id);
+    }
+
+    public function dispatchDirectPrint(int $itemId): void
+    {
+        $user = auth()->user();
+        $item = $this->findShopOrderItem($itemId);
+        if (! $user || ! $item) {
+            return;
+        }
+
+        $item->loadMissing('printer');
+        $printer = $item->printer;
+        if (! $printer instanceof Printer) {
+            Flux::toast(text: 'Assign a bridge-enabled printer to this item before silent dispatch.', heading: 'No Printer Assigned', variant: 'warning');
+
+            return;
+        }
+
+        try {
+            $job = app(DirectPrintBridgeService::class)->dispatchSpoolJob($item, $printer, $user);
+            Flux::toast(
+                text: "Spool Job #{$job->id} queued for {$printer->name} ({$item->copies_count} copies, {$item->paper_size}).",
+                heading: 'Direct Hardware Print Queued',
+                variant: 'success'
+            );
+        } catch (ValidationException $e) {
+            $firstMessage = collect($e->errors())->flatten()->first() ?? 'Could not dispatch to print bridge.';
+            Flux::toast(text: (string) $firstMessage, heading: 'Print Bridge Notice', variant: 'warning');
+        }
+    }
+
     public function startItemPrinting(int $itemId): void
     {
         $user = auth()->user();
@@ -838,14 +896,27 @@ new #[Title('Production Operations Hub')] class extends Component {
 
             <!-- Bottom Row: Search & Sub-filters -->
             <div class="flex flex-col md:flex-row items-center justify-between gap-3">
-                <div class="relative w-full md:w-80">
-                    <flux:icon name="magnifying-glass" class="size-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input 
-                        wire:model.live.debounce.200ms="searchQuery" 
-                        type="text" 
-                        placeholder="Search Order #, Customer Name, Title..."
-                        class="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 focus:border-blue-600 dark:focus:border-blue-400 rounded-xl pl-10 pr-4 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 outline-none transition-colors"
-                    />
+                <div class="flex flex-wrap items-center gap-2 w-full md:w-auto">
+                    <div class="relative w-full sm:w-64">
+                        <flux:icon name="magnifying-glass" class="size-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                            wire:model.live.debounce.200ms="searchQuery"
+                            type="text"
+                            placeholder="Search Order #, Customer Name, Title..."
+                            class="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 focus:border-blue-600 dark:focus:border-blue-400 rounded-xl pl-10 pr-4 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 outline-none transition-colors"
+                        />
+                    </div>
+                    <form wire:submit="lookupClaimCode" class="flex items-center gap-1.5 w-full sm:w-auto">
+                        <input
+                            wire:model="claimLookupCode"
+                            type="text"
+                            placeholder="Scan/Enter Claim Code..."
+                            class="w-full sm:w-44 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 focus:border-blue-600 rounded-xl px-3 py-1.5 text-xs font-mono text-slate-900 dark:text-white placeholder-slate-400 outline-none"
+                        />
+                        <button type="submit" class="px-3 py-1.5 rounded-xl bg-slate-900 dark:bg-blue-600 text-white text-xs font-bold hover:bg-slate-800 dark:hover:bg-blue-500 cursor-pointer shrink-0">
+                            Claim Lookup
+                        </button>
+                    </form>
                 </div>
 
                 <div class="flex items-center gap-1.5 overflow-x-auto w-full md:w-auto pb-1 md:pb-0">
@@ -1609,40 +1680,86 @@ new #[Title('Production Operations Hub')] class extends Component {
 
                     <!-- Customer Document Print Asset Box -->
                     @if ($ticketItem?->document_file_path)
-                        <div class="p-4 rounded-2xl bg-sky-50 dark:bg-blue-950/30 border border-sky-200 dark:border-blue-500/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                            <div class="flex items-center gap-3 min-w-0">
-                                <div class="size-11 rounded-xl pq-badge-info flex items-center justify-center shrink-0">
-                                    <flux:icon name="document-text" class="size-5" />
-                                </div>
-                                <div class="min-w-0">
-                                    <div class="flex items-center gap-2 flex-wrap">
-                                        <p class="font-bold text-slate-900 dark:text-white text-xs truncate max-w-[280px] sm:max-w-md select-all">{{ $ticketItem->document_original_name ?? 'Document.pdf' }}</p>
-                                        <span class="px-2 py-0.5 rounded text-[10px] font-bold pq-badge-info shrink-0">
-                                            Inline Browser Print Dispatch
-                                        </span>
+                        @php
+                            $latestSpoolJob = $ticketItem->spoolJobs()->first();
+                            $preflight = is_array($ticketItem->preflight_metadata) ? $ticketItem->preflight_metadata : null;
+                            $assignedBridge = $ticketItem->printer instanceof Printer && $ticketItem->printer->isBridgeMode();
+                        @endphp
+                        <div class="p-4 rounded-2xl bg-sky-50 dark:bg-blue-950/30 border border-sky-200 dark:border-blue-500/40 space-y-3">
+                            <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                                <div class="flex items-center gap-3 min-w-0">
+                                    <div class="size-11 rounded-xl pq-badge-info flex items-center justify-center shrink-0">
+                                        <flux:icon name="document-text" class="size-5" />
                                     </div>
-                                    <p class="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">Dispatched directly inside locked inline viewer without loose file copies.</p>
+                                    <div class="min-w-0">
+                                        <div class="flex items-center gap-2 flex-wrap">
+                                            <p class="font-bold text-slate-900 dark:text-white text-xs truncate max-w-[280px] sm:max-w-md select-all">{{ $ticketItem->document_original_name ?? 'Document.pdf' }}</p>
+                                            <span class="px-2 py-0.5 rounded text-[10px] font-bold pq-badge-info shrink-0">
+                                                {{ $assignedBridge ? 'Local Print Bridge Ready' : 'Inline Browser Print Dispatch' }}
+                                            </span>
+                                            @if ($latestSpoolJob instanceof PrintSpoolJob)
+                                                <span class="px-2 py-0.5 rounded text-[10px] font-bold {{ $latestSpoolJob->status === PrintSpoolJob::STATUS_COMPLETED ? 'pq-badge-success' : ($latestSpoolJob->status === PrintSpoolJob::STATUS_FAILED ? 'pq-badge-danger' : 'pq-badge-warning') }}">
+                                                    {{ $latestSpoolJob->statusLabel() }}
+                                                </span>
+                                            @endif
+                                        </div>
+                                        <p class="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                                            {{ $assignedBridge ? 'Spools silently with locked copies, paper size, duplex, and color settings directly to hardware.' : 'Dispatched directly inside locked inline viewer without loose file copies.' }}
+                                        </p>
+                                    </div>
+                                </div>
+                                <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
+                                    @if ($assignedBridge)
+                                        <button
+                                            type="button"
+                                            wire:click="dispatchDirectPrint({{ $ticketItem->id }})"
+                                            class="flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                                        >
+                                            <flux:icon name="bolt" class="size-3.5" />
+                                            <span>Direct Print to Hardware</span>
+                                        </button>
+                                    @endif
+                                    <button
+                                        type="button"
+                                        wire:click="openPrintPreview({{ $ticketItem->id }})"
+                                        class="flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white transition-colors flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                                    >
+                                        <flux:icon name="printer" class="size-3.5" />
+                                        <span>Direct Print Preview</span>
+                                    </button>
+                                    @if ($ticketItem->printer?->is_wide_format)
+                                        <a
+                                            href="{{ route('orders.file', ['order' => $ticketItem->order_id, 'kind' => 'document', 'item' => $ticketItem->id]) }}"
+                                            download="{{ $ticketItem->document_original_name ?? 'Document.pdf' }}"
+                                            class="px-3 py-2 rounded-xl text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 dark:bg-indigo-500/20 dark:hover:bg-indigo-500/30 dark:text-indigo-300 dark:border-indigo-500/40 transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                                        >
+                                            <span>RIP Export</span>
+                                        </a>
+                                    @endif
                                 </div>
                             </div>
-                            <div class="flex items-center gap-2 w-full sm:w-auto shrink-0">
-                                <button
-                                    type="button"
-                                    wire:click="openPrintPreview({{ $ticketItem->id }})"
-                                    class="flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white transition-colors flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
-                                >
-                                    <flux:icon name="printer" class="size-3.5" />
-                                    <span>Direct Print Preview</span>
-                                </button>
-                                @if ($ticketItem->printer?->is_wide_format)
-                                    <a
-                                        href="{{ route('orders.file', ['order' => $ticketItem->order_id, 'kind' => 'document', 'item' => $ticketItem->id]) }}"
-                                        download="{{ $ticketItem->document_original_name ?? 'Document.pdf' }}"
-                                        class="px-3 py-2 rounded-xl text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 dark:bg-indigo-500/20 dark:hover:bg-indigo-500/30 dark:text-indigo-300 dark:border-indigo-500/40 transition-colors flex items-center justify-center gap-1 cursor-pointer"
-                                    >
-                                        <span>RIP Export</span>
-                                    </a>
-                                @endif
-                            </div>
+
+                            @if ($preflight)
+                                @php
+                                    $detectedPages = (int) ($preflight['detected_total_pages'] ?? 0);
+                                    $detectedBw = (int) ($preflight['detected_bw_pages'] ?? 0);
+                                    $detectedColor = (int) ($preflight['detected_color_pages'] ?? 0);
+                                    $detectedSize = (string) ($preflight['detected_paper_size'] ?? 'Unknown');
+                                    $pageOverride = $detectedPages > 0 && $detectedPages !== (int) $ticketItem->total_pages_count;
+                                    $sizeMismatch = (bool) ($preflight['paper_size_mismatch'] ?? false);
+                                @endphp
+                                <div class="flex flex-wrap items-center gap-2 border-t border-sky-200/80 dark:border-blue-500/30 pt-2.5 text-[11px]">
+                                    <span class="font-bold text-slate-700 dark:text-slate-200">PDF Preflight:</span>
+                                    <span class="pq-badge-neutral tabular-nums">{{ $detectedPages }} pages ({{ $detectedBw }} B&amp;W / {{ $detectedColor }} Color)</span>
+                                    <span class="pq-badge-neutral">Detected {{ $detectedSize }}</span>
+                                    @if ($pageOverride)
+                                        <span class="pq-badge-warning">Customer declared {{ $ticketItem->total_pages_count }} pages (verify before lock)</span>
+                                    @endif
+                                    @if ($sizeMismatch)
+                                        <span class="pq-badge-warning">Paper size mismatch detected</span>
+                                    @endif
+                                </div>
+                            @endif
                         </div>
                     @else
                         <div class="p-4 rounded-2xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">

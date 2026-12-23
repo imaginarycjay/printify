@@ -119,13 +119,22 @@ class ProductionQueueService
 
         $this->orderCheckoutService->validateUploadFile($file, true, 'artwork_file');
 
+        $order->loadMissing('printShop');
+        $telemetry = app(StorageTelemetryService::class);
+        $incomingBytes = $telemetry->resolveFileSizeBytes(null, $file);
+        if ($order->printShop !== null) {
+            $telemetry->assertShopHasStorageCapacity($order->printShop, $incomingBytes, 'artwork_file');
+        }
+
         $folder = $item->isThesisBinding() ? 'orders/manuscripts' : 'orders/documents';
         $storedPath = $file->store($folder, 'local');
         $oldPath = $item->document_file_path;
+        $storedBytes = is_string($storedPath) ? $telemetry->resolveFileSizeBytes($storedPath, $file) : $incomingBytes;
 
         $item->update([
             'document_file_path' => is_string($storedPath) ? $storedPath : $oldPath,
             'document_original_name' => $file->getClientOriginalName(),
+            'document_file_size_bytes' => $storedBytes,
             'prepress_status' => OrderItem::PREPRESS_PENDING,
             'prepress_rejection_reason' => null,
             'is_spec_locked' => false,

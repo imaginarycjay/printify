@@ -27,6 +27,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property array<int, array{id: int, name: string, price: float, qty: int}>|null $selected_addons
  * @property string|null $document_file_path
  * @property string|null $document_original_name
+ * @property int|null $document_file_size_bytes
+ * @property array<string, mixed>|null $preflight_metadata
  * @property float $unit_price
  * @property float $total_price
  * @property string $fulfillment_type
@@ -64,6 +66,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'selected_addons',
     'document_file_path',
     'document_original_name',
+    'document_file_size_bytes',
+    'preflight_metadata',
     'unit_price',
     'total_price',
     'production_stage',
@@ -122,6 +126,8 @@ class OrderItem extends Model
             'selected_addons' => 'array',
             'unit_price' => 'float',
             'total_price' => 'float',
+            'document_file_size_bytes' => 'integer',
+            'preflight_metadata' => 'array',
             'is_spec_locked' => 'boolean',
             'ready_at' => 'datetime',
             'claimed_at' => 'datetime',
@@ -370,6 +376,16 @@ class OrderItem extends Model
             self::STAGE_CLAIMED => 'Claimed',
             default => 'In Queue',
         };
+    }
+
+    /**
+     * Direct print bridge spool jobs dispatched for this line item.
+     *
+     * @return HasMany<PrintSpoolJob, $this>
+     */
+    public function spoolJobs(): HasMany
+    {
+        return $this->hasMany(PrintSpoolJob::class)->latest();
     }
 
     /**

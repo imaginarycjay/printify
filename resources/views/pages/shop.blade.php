@@ -14,7 +14,7 @@ new class extends Component {
 
     public function rendering(mixed $view): void
     {
-        $view->layout('layouts.blank');
+        $view->layout(auth()->check() ? 'layouts.app' : 'layouts.blank');
     }
 }; ?>
 
@@ -42,6 +42,12 @@ new class extends Component {
                 @endif
                 @if ($shop->operating_hours)
                     <span class="flex items-start gap-2"><flux:icon name="clock" class="size-4 shrink-0" /> {{ $shop->operating_hours }}</span>
+                @endif
+                @if (auth()->check() && auth()->user()->isCustomer())
+                    <a href="{{ route('messages.index', ['shop' => $shop->id]) }}" wire:navigate class="ml-auto inline-flex items-center gap-1.5 font-bold text-blue-700 hover:underline dark:text-blue-400">
+                        <flux:icon name="chat-bubble-left-right" class="size-4" />
+                        <span>Message Shop</span>
+                    </a>
                 @endif
             </div>
         </section>

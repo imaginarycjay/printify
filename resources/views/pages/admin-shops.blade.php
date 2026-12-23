@@ -5,7 +5,7 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\PlatformSetting;
 use App\Models\PrintShop;
-use Illuminate\Support\Facades\Storage;
+use App\Services\StorageTelemetryService;
 use Livewire\Attributes\Url;
 use Livewire\Component;
 
@@ -15,7 +15,7 @@ new class extends Component {
 
     public function rendering(mixed $view): void
     {
-        $view->layout('layouts.blank');
+        $view->layout('layouts.app');
     }
 }; ?>
 
@@ -33,26 +33,15 @@ new class extends Component {
     $pendingShops = (int) ($statusCounts['pending'] ?? 0);
     $suspendedShops = (int) ($statusCounts['suspended'] ?? 0);
 
-    $activeArtworkCount = OrderItem::whereNotNull('document_file_path')->count();
-    $paymentProofCount = Order::whereNotNull('payment_proof_path')->count();
-
-    $storageBytes = 0;
-    try {
-        $localDisk = Storage::disk('local');
-        foreach ($localDisk->allFiles('orders') as $storedFile) {
-            try {
-                $storageBytes += $localDisk->size($storedFile);
-            } catch (\Throwable) {
-                // Skip inaccessible files cleanly.
-            }
-        }
-    } catch (\Throwable) {
-        $storageBytes = 0;
-    }
-
-    $storageFootprintLabel = $storageBytes >= 1048576
-        ? number_format($storageBytes / 1048576, 2).' MB'
-        : number_format($storageBytes / 1024, 1).' KB';
+    $storageTelemetry = app(StorageTelemetryService::class)->platformSummary();
+    $activeArtworkCount = $storageTelemetry['total_artwork_files'];
+    $paymentProofCount = $storageTelemetry['total_payment_proofs'];
+    $storageFootprintLabel = StorageTelemetryService::formatBytes($storageTelemetry['total_used_bytes']);
+    $reclaimedSpaceLabel = StorageTelemetryService::formatBytes($storageTelemetry['total_reclaimed_bytes']);
+    $purgeEligibleLabel = StorageTelemetryService::formatBytes($storageTelemetry['total_purge_eligible_bytes']);
+    $platformQuotaPct = $storageTelemetry['total_quota_bytes'] > 0
+        ? min(100, round(($storageTelemetry['total_used_bytes'] / $storageTelemetry['total_quota_bytes']) * 100, 1))
+        : 0.0;
 
     $shops = PrintShop::with('user')
         ->when(
@@ -94,13 +83,97 @@ new class extends Component {
             <div class="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
                 <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Private Disk Footprint</p>
                 <p class="mt-2 text-2xl font-extrabold tabular-nums">{{ $storageFootprintLabel }}</p>
-                <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Isolated local storage under <code class="font-mono">orders/</code></p>
+                <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">{{ $reclaimedSpaceLabel }} reclaimed &bull; {{ $storageTelemetry['total_purge_eligible_files'] }} ready to purge</p>
             </div>
 
             <div class="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
                 <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Active Retention Window</p>
                 <p class="mt-2 text-2xl font-extrabold tabular-nums">{{ $settings->default_retention_days }} days</p>
-                <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Allowed {{ $settings->min_retention_days }}&ndash;{{ $settings->max_retention_days }} days &bull; Max {{ $settings->max_upload_mb }} MB upload</p>
+                <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Allowed {{ $settings->min_retention_days }}&ndash;{{ $settings->max_retention_days }}d &bull; Quota {{ $settings->default_shop_storage_quota_mb }} MB/shop</p>
+            </div>
+        </section>
+
+        <section id="storage-health" aria-labelledby="storage-health-heading" class="scroll-mt-6 rounded-3xl border border-slate-200 bg-white p-6 shadow-xs space-y-5 dark:border-slate-800 dark:bg-slate-900">
+            <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4 dark:border-slate-800">
+                <div>
+                    <h2 id="storage-health-heading" class="text-lg font-extrabold">Storage Telemetry, Quotas &amp; Reclaimed Space</h2>
+                    <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Live per-tenant file disk measurement, expiring-soon counters, and manual completion-gated cleanup. Private financial ledgers remain isolated.</p>
+                </div>
+                <form method="POST" action="{{ route('admin.storage.purge') }}">
+                    @csrf
+                    <flux:button type="submit" variant="primary" size="sm" class="!bg-blue-600 !text-white hover:!bg-blue-700">
+                        Purge Expired Now ({{ $storageTelemetry['total_purge_eligible_files'] }} &bull; {{ $purgeEligibleLabel }})
+                    </flux:button>
+                </form>
+            </div>
+
+            <div class="space-y-2">
+                <div class="flex items-center justify-between text-xs font-semibold text-slate-600 dark:text-slate-400 tabular-nums">
+                    <span>Platform-wide allocated usage: {{ $storageFootprintLabel }} / {{ StorageTelemetryService::formatBytes($storageTelemetry['total_quota_bytes']) }}</span>
+                    <span>{{ $platformQuotaPct }}% used &bull; {{ $storageTelemetry['total_expiring_soon_files'] }} expiring within 72h</span>
+                </div>
+                <div class="h-2.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                    <div class="h-full rounded-full {{ $platformQuotaPct >= 80 ? 'bg-amber-500' : 'bg-blue-600' }}" style="width: {{ min(100, $platformQuotaPct) }}%"></div>
+                </div>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                    <thead class="border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                        <tr>
+                            <th class="py-2.5 pr-4">Print Shop</th>
+                            <th class="py-2.5 pr-4">Used / Quota</th>
+                            <th class="py-2.5 pr-4">Files</th>
+                            <th class="py-2.5 pr-4">Purge Eligible</th>
+                            <th class="py-2.5 pr-4">Reclaimed</th>
+                            <th class="py-2.5">Quota Override (MB)</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+                        @forelse ($storageTelemetry['shops'] as $row)
+                            <tr wire:key="storage-row-{{ $row['shop_id'] }}">
+                                <td class="py-3 pr-4 font-bold text-slate-900 dark:text-white">
+                                    {{ $row['shop_name'] }}
+                                    <span class="ml-1.5 text-[10px] font-semibold text-slate-500">({{ $row['retention_days'] }}d TTL)</span>
+                                </td>
+                                <td class="py-3 pr-4 tabular-nums">
+                                    <span class="font-semibold {{ $row['is_full'] ? 'text-rose-600 dark:text-rose-400' : ($row['is_warning'] ? 'text-amber-600 dark:text-amber-400' : 'text-slate-700 dark:text-slate-200') }}">
+                                        {{ StorageTelemetryService::formatBytes($row['total_used_bytes']) }} / {{ $row['quota_mb'] }} MB
+                                    </span>
+                                    <span class="text-slate-500">({{ $row['usage_percent'] }}%)</span>
+                                </td>
+                                <td class="py-3 pr-4 tabular-nums text-slate-600 dark:text-slate-300">
+                                    {{ $row['active_artwork_files'] }} artwork &bull; {{ $row['payment_proof_files'] }} proofs
+                                </td>
+                                <td class="py-3 pr-4 tabular-nums text-slate-600 dark:text-slate-300">
+                                    {{ $row['purge_eligible_files'] }} ({{ StorageTelemetryService::formatBytes($row['purge_eligible_bytes']) }})
+                                </td>
+                                <td class="py-3 pr-4 tabular-nums text-emerald-700 dark:text-emerald-400 font-semibold">
+                                    {{ StorageTelemetryService::formatBytes($row['reclaimed_bytes_total']) }}
+                                </td>
+                                <td class="py-3">
+                                    <form method="POST" action="{{ route('admin.shops.quota', $row['shop_id']) }}" class="flex items-center gap-1.5">
+                                        @csrf
+                                        @method('PATCH')
+                                        <input
+                                            type="number"
+                                            min="1"
+                                            max="102400"
+                                            name="storage_quota_mb"
+                                            value="{{ $row['quota_mb'] }}"
+                                            class="w-24 min-h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs tabular-nums dark:border-slate-700 dark:bg-slate-950"
+                                        />
+                                        <flux:button type="submit" size="xs">Save</flux:button>
+                                    </form>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="6" class="py-4 text-center text-slate-500">No tenant storage records yet.</td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
             </div>
         </section>
 
@@ -158,6 +231,26 @@ new class extends Component {
                     :invalid="$settingsErrors->has('max_upload_mb')"
                     value="{{ old('max_upload_mb', $settings->max_upload_mb) }}"
                     required
+                />
+                <flux:input
+                    type="number"
+                    min="10"
+                    max="102400"
+                    name="default_shop_storage_quota_mb"
+                    label="Default shop quota (MB)"
+                    :error:bag="'platformSettings'"
+                    :invalid="$settingsErrors->has('default_shop_storage_quota_mb')"
+                    value="{{ old('default_shop_storage_quota_mb', $settings->default_shop_storage_quota_mb) }}"
+                />
+                <flux:input
+                    type="number"
+                    min="50"
+                    max="99"
+                    name="storage_warning_threshold_percent"
+                    label="Quota alert threshold (%)"
+                    :error:bag="'platformSettings'"
+                    :invalid="$settingsErrors->has('storage_warning_threshold_percent')"
+                    value="{{ old('storage_warning_threshold_percent', $settings->storage_warning_threshold_percent) }}"
                 />
                 <div class="flex items-center justify-between gap-3 sm:col-span-2 lg:col-span-4 border-t border-slate-200 pt-4 dark:border-slate-800">
                     <p class="text-xs text-slate-500 dark:text-slate-400">Financial ledgers and revenue figures remain isolated per shop tenant.</p>

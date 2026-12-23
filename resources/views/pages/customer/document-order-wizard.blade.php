@@ -6,6 +6,7 @@ use App\Models\OrderItem;
 use App\Models\Payment;
 use App\Models\PlatformSetting;
 use App\Models\PrintShop;
+use App\Services\StorageTelemetryService;
 use Flux\Flux;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
@@ -91,6 +92,9 @@ new #[Title('Order Document Printing')] class extends Component {
     #[\Livewire\Attributes\Locked]
     public ?string $uploaded_payment_proof_path = null;
 
+    /** @var array<string, mixed>|null */
+    public ?array $preflight_metadata = null;
+
     // Generated Order
     #[\Livewire\Attributes\Locked]
     public ?Order $created_order = null;
@@ -142,6 +146,51 @@ new #[Title('Order Document Printing')] class extends Component {
     public function updatedCustomColorPages(): void
     {
         $this->recalculatePages();
+    }
+
+    public function applyPdfPreflight(array $payload): void
+    {
+        $total = max(1, min(5000, (int) ($payload['detected_total_pages'] ?? $this->total_pages)));
+        $color = max(0, min($total, (int) ($payload['detected_color_pages'] ?? 0)));
+        $bw = max(0, $total - $color);
+        $ranges = trim((string) ($payload['detected_color_page_ranges'] ?? ''));
+        $detectedSize = in_array($payload['detected_paper_size'] ?? '', ['Letter', 'A4', 'Legal'], true)
+            ? (string) $payload['detected_paper_size']
+            : 'A4';
+
+        $this->total_pages = $total;
+        $this->bw_pages_count = $bw;
+        $this->color_pages_count = $color;
+
+        if ($color === 0) {
+            $this->color_mode = 'bw';
+            $this->custom_color_pages = '';
+        } elseif ($bw === 0) {
+            $this->color_mode = 'color';
+            $this->custom_color_pages = '';
+        } else {
+            $this->color_mode = 'mixed';
+            $this->custom_color_pages = $ranges;
+        }
+
+        $this->preflight_metadata = [
+            'detected_total_pages' => $total,
+            'detected_bw_pages' => $bw,
+            'detected_color_pages' => $color,
+            'detected_color_page_ranges' => $ranges,
+            'detected_paper_size' => $detectedSize,
+            'paper_size_mismatch' => strtolower($detectedSize) !== strtolower($this->paper_size),
+            'analyzed_at' => (string) ($payload['analyzed_at'] ?? now()->toIso8601String()),
+        ];
+    }
+
+    public function matchPreflightPaperSize(): void
+    {
+        $detected = $this->preflight_metadata['detected_paper_size'] ?? null;
+        if (in_array($detected, ['Letter', 'A4', 'Legal'], true)) {
+            $this->paper_size = $detected;
+            $this->preflight_metadata['paper_size_mismatch'] = false;
+        }
     }
 
     public function updatedDocumentFile(): void
@@ -337,17 +386,22 @@ new #[Title('Order Document Printing')] class extends Component {
 
         $user = auth()->user();
         $pricing = $this->calculatePricing();
+        $telemetry = app(StorageTelemetryService::class);
 
         // Handle file storage if uploaded
         $filePath = $this->uploaded_file_path;
         if (! $filePath && $this->document_file) {
+            $telemetry->assertShopHasStorageCapacity($shop, $telemetry->resolveFileSizeBytes(null, $this->document_file), 'document_file');
             $filePath = $this->document_file->store('customer_documents', 'local');
         }
+        $docSizeBytes = $filePath ? $telemetry->resolveFileSizeBytes($filePath, $this->document_file instanceof \Illuminate\Http\UploadedFile ? $this->document_file : null) : null;
 
         $paymentProofPath = $this->uploaded_payment_proof_path;
         if (! $paymentProofPath && $this->payment_proof) {
+            $telemetry->assertShopHasStorageCapacity($shop, $telemetry->resolveFileSizeBytes(null, $this->payment_proof), 'payment_proof');
             $paymentProofPath = $this->payment_proof->store('orders/payments', 'local');
         }
+        $proofSizeBytes = $paymentProofPath ? $telemetry->resolveFileSizeBytes($paymentProofPath, $this->payment_proof instanceof \Illuminate\Http\UploadedFile ? $this->payment_proof : null) : null;
 
         // Generate Order
         $orderNumber = 'DOC-' . date('Y') . '-' . strtoupper(substr(uniqid(), -6));
@@ -392,6 +446,8 @@ new #[Title('Order Document Printing')] class extends Component {
             'copies_count' => $this->copies_count,
             'document_file_path' => $filePath,
             'document_original_name' => $this->document_name ?: ($filePath ? basename($filePath) : 'Document.pdf'),
+            'document_file_size_bytes' => $docSizeBytes,
+            'preflight_metadata' => $this->preflight_metadata,
             'unit_price' => $pricing['per_copy_total'],
             'total_price' => $pricing['final_total'],
             'custom_fields_data' => [
@@ -417,6 +473,7 @@ new #[Title('Order Document Printing')] class extends Component {
                 'amount' => $pricing['final_total'],
                 'reference_no' => $normalizedRef,
                 'proof_path' => $paymentProofPath,
+                'proof_file_size_bytes' => $proofSizeBytes,
                 'status' => Payment::STATUS_PENDING,
                 'submitted_at' => now(),
             ]);
@@ -481,21 +538,37 @@ new #[Title('Order Document Printing')] class extends Component {
                             @endif
                         </div>
 
-                        <div class="p-6 border-2 border-dashed border-slate-300 dark:border-slate-800 hover:border-blue-500/60 rounded-2xl text-center bg-slate-50 dark:bg-slate-950/60 transition-colors">
-                            <input 
-                                type="file" 
-                                wire:model="document_file" 
+                        <div
+                            x-data="{ scanning: false }"
+                            class="p-6 border-2 border-dashed border-slate-300 dark:border-slate-800 hover:border-blue-500/60 rounded-2xl text-center bg-slate-50 dark:bg-slate-950/60 transition-colors"
+                        >
+                            <input
+                                type="file"
+                                wire:model="document_file"
                                 id="doc_upload"
-                                class="hidden" 
+                                class="hidden"
                                 accept=".pdf,.doc,.docx,.ppt,.pptx"
+                                x-on:change="
+                                    const file = $event.target.files?.[0];
+                                    if (file && window.analyzePressQueuePdf) {
+                                        scanning = true;
+                                        window.analyzePressQueuePdf(file, $wire.paper_size)
+                                            .then((res) => { if (res) { $wire.applyPdfPreflight(res); } })
+                                            .finally(() => { scanning = false; });
+                                    }
+                                "
                             />
                             <label for="doc_upload" class="cursor-pointer flex flex-col items-center justify-center space-y-2">
                                 <flux:icon name="document" class="size-8 text-blue-600 dark:text-blue-400" />
                                 <div class="text-xs text-slate-700 dark:text-slate-300">
                                     <span class="font-bold text-blue-600 dark:text-blue-400 hover:underline">Click to browse file</span> or drag and drop
                                 </div>
-                                <p class="text-[10px] text-slate-500 dark:text-slate-400">PDF, DOCX, PPTX supported (Max 50MB)</p>
+                                <p class="text-[10px] text-slate-500 dark:text-slate-400">PDF auto-scans page count, paper size, and B&amp;W vs. Color pages (Max 50MB)</p>
                             </label>
+
+                            <p x-show="scanning" x-cloak class="mt-2 text-xs font-semibold text-blue-700 dark:text-blue-400">
+                                Analyzing PDF pages &amp; color coverage...
+                            </p>
 
                             @if ($document_name)
                                 <div class="mt-3 inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-slate-200">
@@ -504,6 +577,48 @@ new #[Title('Order Document Printing')] class extends Component {
                                 </div>
                             @endif
                         </div>
+
+                        @if ($preflight_metadata)
+                            @php
+                                $pfTotal = (int) ($preflight_metadata['detected_total_pages'] ?? 0);
+                                $pfBw = (int) ($preflight_metadata['detected_bw_pages'] ?? 0);
+                                $pfColor = (int) ($preflight_metadata['detected_color_pages'] ?? 0);
+                                $pfSize = (string) ($preflight_metadata['detected_paper_size'] ?? 'A4');
+                                $pfMismatch = strtolower($pfSize) !== strtolower($paper_size);
+                                $colorRateForSavings = match (strtolower($paper_size)) {
+                                    'legal', 'long' => $page_price_color_long,
+                                    'letter', 'short' => $page_price_color_short,
+                                    default => $page_price_color_a4,
+                                };
+                                $bwRateForSavings = match (strtolower($paper_size)) {
+                                    'legal', 'long' => $page_price_bw_long,
+                                    'letter', 'short' => $page_price_bw_short,
+                                    default => $page_price_bw_a4,
+                                };
+                                $mixedSavings = ($pfColor > 0 && $pfBw > 0)
+                                    ? max(0.0, round($pfBw * ($colorRateForSavings - $bwRateForSavings) * max(1, $copies_count), 2))
+                                    : 0.0;
+                            @endphp
+                            <div class="rounded-2xl border border-blue-200 bg-blue-50/70 p-4 text-xs space-y-2 dark:border-blue-800 dark:bg-blue-950/35">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <span class="font-bold text-blue-900 dark:text-blue-200">Smart PDF Preflight Result</span>
+                                    <span class="pq-badge-info tabular-nums">{{ $pfTotal }} pages &bull; {{ $pfBw }} B&amp;W / {{ $pfColor }} Color</span>
+                                </div>
+                                @if ($mixedSavings > 0)
+                                    <p class="font-semibold text-emerald-800 dark:text-emerald-300">
+                                        Smart Mixed-Color Pricing auto-applied: saves &#8369;{{ number_format($mixedSavings, 2) }} compared to flat All-Color printing.
+                                    </p>
+                                @endif
+                                @if ($pfMismatch)
+                                    <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-200">
+                                        <span>Paper size mismatch: PDF measures <strong>{{ $pfSize }}</strong>, but <strong>{{ $paper_size }}</strong> is selected.</span>
+                                        <button type="button" wire:click="matchPreflightPaperSize" class="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-700 cursor-pointer">
+                                            Match {{ $pfSize }}
+                                        </button>
+                                    </div>
+                                @endif
+                            </div>
+                        @endif
 
                         <!-- Manual/Confirmed Page Count -->
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">

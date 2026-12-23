@@ -5,7 +5,7 @@ use Livewire\Component;
 new class extends Component {
     public function rendering(mixed $view): void
     {
-        $view->layout('layouts.blank');
+        $view->layout('layouts.app');
     }
 }; ?>
 
@@ -67,25 +67,80 @@ new class extends Component {
                     </div>
                 </form>
             </section>
-            <aside class="space-y-4 rounded-3xl border border-blue-200 bg-blue-50/70 p-6 dark:border-blue-800 dark:bg-blue-950/40">
-                <h2 class="font-extrabold">Get your shop ready</h2>
-                <p class="text-sm leading-relaxed text-slate-600 dark:text-slate-400">Set up your services and rates, complete your contact details, then wait for application review. Approval makes your storefront visible to customers.</p>
-                <a href="{{ route('owner.wizard') }}" wire:navigate class="inline-flex min-h-11 items-center gap-2 text-sm font-bold text-blue-700 dark:text-blue-400">Review shop setup <flux:icon name="arrow-right" class="size-4" /></a>
+            <aside class="space-y-4">
+                @php
+                    $shopStorage = app(App\Services\StorageTelemetryService::class)->shopSummary($shop);
+                @endphp
+                <div id="storage-health" class="scroll-mt-6 space-y-3 rounded-3xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+                    <div class="flex items-center justify-between gap-2">
+                        <h2 class="font-extrabold text-sm">Storage &amp; Auto-Purge Health</h2>
+                        <flux:badge :color="$shopStorage['is_full'] ? 'red' : ($shopStorage['is_warning'] ? 'amber' : 'emerald')" size="sm">
+                            {{ $shopStorage['usage_percent'] }}%
+                        </flux:badge>
+                    </div>
+                    <p class="text-xs font-semibold tabular-nums text-slate-700 dark:text-slate-300">
+                        {{ App\Services\StorageTelemetryService::formatBytes($shopStorage['total_used_bytes']) }} used of {{ $shopStorage['quota_mb'] }} MB quota
+                    </p>
+                    <div class="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                        <div class="h-full rounded-full {{ $shopStorage['is_full'] ? 'bg-rose-600' : ($shopStorage['is_warning'] ? 'bg-amber-500' : 'bg-blue-600') }}" style="width: {{ min(100, $shopStorage['usage_percent']) }}%"></div>
+                    </div>
+                    <dl class="grid grid-cols-2 gap-2 pt-1 text-xs">
+                        <div class="pq-well p-2.5">
+                            <dt class="text-[10px] font-semibold uppercase text-slate-500">Active Files</dt>
+                            <dd class="mt-0.5 font-extrabold tabular-nums">{{ $shopStorage['active_artwork_files'] + $shopStorage['payment_proof_files'] }}</dd>
+                        </div>
+                        <div class="pq-well p-2.5">
+                            <dt class="text-[10px] font-semibold uppercase text-slate-500">Reclaimed</dt>
+                            <dd class="mt-0.5 font-extrabold tabular-nums text-emerald-700 dark:text-emerald-400">{{ App\Services\StorageTelemetryService::formatBytes($shopStorage['reclaimed_bytes_total']) }}</dd>
+                        </div>
+                    </dl>
+                    <p class="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                        Completion-gated retention: artwork auto-purges <strong>{{ $shopStorage['retention_days'] }} days</strong> after all order items are claimed ({{ $shopStorage['purge_eligible_files'] }} eligible, {{ $shopStorage['expiring_soon_files'] }} expiring within 72h). Receipts stay archived.
+                    </p>
+                </div>
+
+                <div class="space-y-4 rounded-3xl border border-blue-200 bg-blue-50/70 p-6 dark:border-blue-800 dark:bg-blue-950/40">
+                    <h2 class="font-extrabold">Get your shop ready</h2>
+                    <p class="text-sm leading-relaxed text-slate-600 dark:text-slate-400">Set up your services and rates, complete your contact details, then wait for application review. Approval makes your storefront visible to customers.</p>
+                    <a href="{{ route('owner.wizard') }}" wire:navigate class="inline-flex min-h-11 items-center gap-2 text-sm font-bold text-blue-700 dark:text-blue-400">Review shop setup <flux:icon name="arrow-right" class="size-4" /></a>
+                </div>
             </aside>
         </div>
         <section id="printers" class="scroll-mt-6 space-y-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
             <div>
-                <h2 class="flex items-center gap-2 text-xl font-extrabold"><flux:icon name="printer" class="size-5 text-blue-600 dark:text-blue-400" /> Printer fleet &amp; failover</h2>
-                <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Register your physical workstations, supported paper sizes, and failover routing during maintenance.</p>
+                <h2 class="flex items-center gap-2 text-xl font-extrabold"><flux:icon name="printer" class="size-5 text-blue-600 dark:text-blue-400" /> Printer fleet, Local Print Bridge &amp; failover</h2>
+                <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Register your physical workstations, enable silent hardware spooling via PressQueue Local Print Bridge, and configure failover routing during maintenance.</p>
             </div>
 
-            <form method="POST" action="{{ route('owner.printers.store') }}" class="grid items-end gap-4 border-b border-slate-200 pb-5 sm:grid-cols-4 dark:border-slate-800">
+            @if (session('bridge_token_plaintext'))
+                @php
+                    $pairedPrinterId = session('bridge_token_printer_id');
+                    $pairedPrinter = $shop->printers()->find($pairedPrinterId);
+                    $tokenValue = (string) session('bridge_token_plaintext');
+                    $queueArg = $pairedPrinter?->bridge_device_name ? ' --printer="' . $pairedPrinter->bridge_device_name . '"' : ' --simulate';
+                @endphp
+                <div class="rounded-2xl border border-emerald-300 bg-emerald-50 p-4 text-xs space-y-2 dark:border-emerald-800 dark:bg-emerald-950/40">
+                    <p class="font-bold text-emerald-900 dark:text-emerald-200">One-Time Local Print Bridge Pairing Command ({{ $pairedPrinter?->name ?? 'Printer' }})</p>
+                    <p class="text-emerald-800 dark:text-emerald-300">Run this on your counter PC to receive silent direct print jobs without opening a browser print dialog:</p>
+                    <pre class="overflow-x-auto rounded-xl bg-slate-900 p-3 font-mono text-[11px] text-emerald-300">node tools/print-bridge/agent.mjs --url={{ url('/') }} --token={{ $tokenValue }}{{ $queueArg }}</pre>
+                </div>
+            @endif
+
+            <form method="POST" action="{{ route('owner.printers.store') }}" class="grid items-end gap-4 border-b border-slate-200 pb-5 sm:grid-cols-2 lg:grid-cols-6 dark:border-slate-800">
                 @csrf
                 <flux:input name="name" :error:bag="'printers'" label="Printer name" placeholder="Canon Laser Pro 1" required />
-                <flux:input name="supported_sizes_input" :error:bag="'printers'" label="Supported sizes (comma-separated)" placeholder="A4, Letter, Legal" />
-                <label class="flex min-h-11 items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-300">
+                <flux:input name="supported_sizes_input" :error:bag="'printers'" label="Supported sizes" placeholder="A4, Letter, Legal" />
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Dispatch mode</label>
+                    <select name="connection_mode" class="w-full min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100">
+                        <option value="browser">Inline Browser Print</option>
+                        <option value="bridge">Direct Print Bridge</option>
+                    </select>
+                </div>
+                <flux:input name="bridge_device_name" :error:bag="'printers'" label="OS printer queue name" placeholder="e.g. Canon_G3010" />
+                <label class="flex min-h-11 items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
                     <input type="checkbox" name="is_wide_format" value="1" class="rounded border-slate-300 text-blue-600 dark:border-slate-700 dark:bg-slate-900" />
-                    Wide-format / RIP export
+                    Wide-format / RIP
                 </label>
                 <flux:button type="submit" variant="primary" class="!bg-blue-600 !text-white hover:!bg-blue-700 dark:hover:!bg-blue-500">Add printer</flux:button>
             </form>
@@ -102,20 +157,37 @@ new class extends Component {
                             <div class="flex flex-wrap items-center gap-2">
                                 <span class="font-bold">{{ $printer->name }}</span>
                                 <flux:badge :color="match ($printer->status) { 'online' => 'emerald', 'maintenance' => 'amber', default => 'red' }" size="sm">{{ ucfirst($printer->status) }}</flux:badge>
+                                @if ($printer->isBridgeMode())
+                                    <flux:badge :color="$printer->isBridgeOnline() ? 'emerald' : 'zinc'" size="sm">
+                                        {{ $printer->isBridgeOnline() ? 'Bridge Online' : 'Bridge Offline' }}
+                                    </flux:badge>
+                                @else
+                                    <flux:badge color="blue" size="sm">Browser Mode</flux:badge>
+                                @endif
                                 @if ($printer->is_wide_format)
                                     <flux:badge color="sky" size="sm">Wide Format (RIP)</flux:badge>
                                 @endif
                             </div>
                             <p class="text-xs text-slate-500 dark:text-slate-400">
                                 Sizes: {{ ! empty($printer->supported_sizes) ? implode(', ', $printer->supported_sizes) : 'All sizes' }}
+                                @if ($printer->bridge_device_name)
+                                    &bull; Queue: <span class="font-mono">{{ $printer->bridge_device_name }}</span>
+                                @endif
                                 &bull; Active queued items: <span class="tabular-nums">{{ $printer->activeJobsCount() }}</span>
+                                @if ($printer->bridge_last_seen_at)
+                                    &bull; Heartbeat {{ $printer->bridge_last_seen_at->diffForHumans() }}
+                                @endif
                             </p>
                         </div>
 
-                        <div class="flex flex-wrap lg:flex-nowrap items-center gap-2 shrink-0">
-                            <form method="POST" action="{{ route('owner.printers.update', $printer->id) }}" class="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                        <div class="flex flex-wrap items-center gap-2 shrink-0">
+                            <form method="POST" action="{{ route('owner.printers.update', $printer->id) }}" class="flex flex-wrap items-center gap-2">
                                 @csrf
                                 @method('PATCH')
+                                <select name="connection_mode" class="min-h-10 rounded-xl border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100">
+                                    <option value="browser" @selected(! $printer->isBridgeMode())>Browser</option>
+                                    <option value="bridge" @selected($printer->isBridgeMode())>Print Bridge</option>
+                                </select>
                                 <select name="status" class="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100">
                                     @foreach (['online' => 'Online', 'maintenance' => 'Maintenance', 'offline' => 'Offline'] as $statusKey => $statusLabel)
                                         <option value="{{ $statusKey }}" @selected($printer->status === $statusKey)>{{ $statusLabel }}</option>
@@ -129,7 +201,11 @@ new class extends Component {
                                         @endforeach
                                     </select>
                                 @endif
-                                <flux:button type="submit" size="sm" class="shrink-0 whitespace-nowrap">Save status</flux:button>
+                                <flux:button type="submit" size="sm" class="shrink-0 whitespace-nowrap">Save</flux:button>
+                            </form>
+                            <form method="POST" action="{{ route('owner.printers.bridge-token', $printer->id) }}">
+                                @csrf
+                                <flux:button type="submit" size="sm" class="shrink-0 whitespace-nowrap">Pair Bridge</flux:button>
                             </form>
                             <form method="POST" action="{{ route('owner.printers.destroy', $printer->id) }}" x-data x-on:submit="if (! confirm('Remove this printer workstation?')) $event.preventDefault()">
                                 @csrf

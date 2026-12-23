@@ -374,14 +374,28 @@
         <table class="totals-wrap">
             <tr>
                 <td class="spacer">
-                    <div class="muted">
-                        <strong>Terms &amp; Notes</strong><br>
-                        Please present Tracking Code <strong>{{ $order->tracking_code ?? $order->order_number }}</strong> upon claiming your finished job.<br>
-                        Any remaining balance must be settled before final release.
-                        @if ($order->staff_notes)
-                            <br><br>Order Note: {{ $order->staff_notes }}
-                        @endif
-                    </div>
+                    <table style="width: 100%; border-collapse: collapse;">
+                        <tr>
+                            @if (! empty($qrDataUri))
+                                <td style="width: 96px; vertical-align: top; padding-right: 12px;">
+                                    <img src="{{ $qrDataUri }}" alt="Order Tracking QR" style="width: 84px; height: 84px; border: 1px solid #cbd5e1; padding: 4px; background: #ffffff;" />
+                                </td>
+                            @endif
+                            <td style="vertical-align: top;">
+                                <div class="muted">
+                                    <strong>Counter Claim Stub &amp; Live Tracking</strong><br>
+                                    Scan QR or enter Tracking Code <strong>{{ $order->tracking_code ?? $order->order_number }}</strong> to check live queue &amp; shelf pickup status.<br>
+                                    @if (! empty($trackingUrl))
+                                        <span style="font-size: 10px;">{{ $trackingUrl }}</span><br>
+                                    @endif
+                                    Any remaining balance must be settled before final release.
+                                    @if ($order->staff_notes)
+                                        <br><br>Order Note: {{ $order->staff_notes }}
+                                    @endif
+                                </div>
+                            </td>
+                        </tr>
+                    </table>
                 </td>
                 <td>
                     <table class="totals-table">

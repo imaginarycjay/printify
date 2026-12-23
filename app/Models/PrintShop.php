@@ -22,6 +22,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $contact
  * @property string|null $description
  * @property int|null $file_retention_days
+ * @property int|null $storage_quota_mb
  * @property int $busy_threshold
  * @property int $at_capacity_threshold
  * @property string|null $operating_hours
@@ -38,6 +39,7 @@ use Illuminate\Support\Carbon;
     'contact',
     'description',
     'file_retention_days',
+    'storage_quota_mb',
     'busy_threshold',
     'at_capacity_threshold',
     'operating_hours',
@@ -62,6 +64,7 @@ class PrintShop extends Model
         return [
             'is_setup_completed' => 'boolean',
             'file_retention_days' => 'integer',
+            'storage_quota_mb' => 'integer',
             'busy_threshold' => 'integer',
             'at_capacity_threshold' => 'integer',
         ];
@@ -186,6 +189,17 @@ class PrintShop extends Model
         $days = $this->file_retention_days ?? $settings->default_retention_days;
 
         return max($settings->min_retention_days, min($settings->max_retention_days, $days));
+    }
+
+    /**
+     * Resolve the effective storage quota in megabytes for this shop.
+     */
+    public function effectiveStorageQuotaMb(?PlatformSetting $settings = null): int
+    {
+        $settings ??= PlatformSetting::current();
+        $quotaMb = $this->storage_quota_mb ?? $settings->default_shop_storage_quota_mb;
+
+        return max(1, (int) ($quotaMb ?: 500));
     }
 
     /**

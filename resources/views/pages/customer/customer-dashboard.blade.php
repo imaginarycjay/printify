@@ -11,6 +11,7 @@ use App\Services\ProductionQueueService;
 use App\Services\SpecRevisionService;
 use Illuminate\Http\UploadedFile;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 
@@ -19,10 +20,15 @@ new class extends Component {
 
     public function rendering(mixed $view): void
     {
-        $view->layout('layouts.blank');
+        $view->layout('layouts.app');
     }
 
-    public string $active_tab = 'services'; // 'services' or 'orders'
+    #[Url(as: 'tab')]
+    public string $active_tab = 'services'; // 'services', 'shops', or 'orders'
+
+    public string $shop_search = '';
+
+    public string $order_status_filter = 'all'; // 'all', 'active', 'ready', 'completed', 'cancelled'
     public ?int $viewing_order_id = null;
 
     #[Locked]
@@ -243,7 +249,32 @@ new class extends Component {
         $shop = null;
         $orders = $user ? $user->orders()->with(['items.printer', 'items.specRevisions', 'printShop', 'payments'])->get() : collect();
         $activeOrdersCount = $orders->whereNotIn('order_status', [Order::STATUS_COMPLETED, Order::STATUS_CANCELLED])->count();
+        $readyOrdersCount = $orders->filter(fn (Order $o): bool => $o->order_status === Order::STATUS_PARTIALLY_READY || $o->items->contains(fn (OrderItem $i): bool => $i->isReadyForPickup()))->count();
+        $completedOrdersCount = $orders->where('order_status', Order::STATUS_COMPLETED)->count();
+        $totalSpentAmount = (float) $orders->where('order_status', '!=', Order::STATUS_CANCELLED)->sum('amount_paid');
+        $totalBalanceDue = (float) $orders->whereNotIn('order_status', [Order::STATUS_CANCELLED])->sum(fn (Order $o): float => max(0.0, round((float) $o->total_amount - (float) $o->amount_paid, 2)));
+        $filteredOrders = match ($this->order_status_filter) {
+            'active' => $orders->whereNotIn('order_status', [Order::STATUS_COMPLETED, Order::STATUS_CANCELLED]),
+            'ready' => $orders->filter(fn (Order $o): bool => $o->order_status === Order::STATUS_PARTIALLY_READY || $o->items->contains(fn (OrderItem $i): bool => $i->isReadyForPickup())),
+            'completed' => $orders->where('order_status', Order::STATUS_COMPLETED),
+            'cancelled' => $orders->where('order_status', Order::STATUS_CANCELLED),
+            default => $orders,
+        };
         $catalog = PrintServiceCatalog::all();
+        $directoryShops = $this->active_tab === 'shops'
+            ? PrintShop::publiclyListed()
+                ->when(trim($this->shop_search) !== '', function ($q): void {
+                    $term = trim($this->shop_search);
+                    $q->where(function ($sub) use ($term): void {
+                        $sub->where('name', 'like', '%'.$term.'%')
+                            ->orWhere('address', 'like', '%'.$term.'%')
+                            ->orWhere('description', 'like', '%'.$term.'%');
+                    });
+                })
+                ->with(['services' => fn ($q) => $q->where('is_active', true)->whereIn('service_key', ['thesis_binding', 'document_printing'])])
+                ->orderBy('name')
+                ->get()
+            : collect();
         $selectedOrder = $this->viewing_order_id ? Order::where('customer_id', auth()->id())->with(['items.printer', 'items.specRevisions', 'printShop', 'payments'])->find($this->viewing_order_id) : null;
         $payingOrder = $this->paying_order_id ? Order::where('customer_id', auth()->id())->find($this->paying_order_id) : null;
         $reuploadingItem = $this->reuploading_item_id ? OrderItem::with('order')->whereHas('order', fn ($q) => $q->where('customer_id', auth()->id()))->find($this->reuploading_item_id) : null;
@@ -264,24 +295,82 @@ new class extends Component {
     </x-workspace-header>
 
     <!-- Main Content Container -->
-    <main class="w-full max-w-6xl mx-auto px-4 sm:px-6 pt-6 space-y-8 relative z-20">
-        <!-- Hero Header & Tab Switcher -->
+    <main class="w-full max-w-6xl mx-auto px-4 sm:px-6 pt-6 space-y-6 relative z-20">
+        <!-- Welcome Banner -->
+        <section class="rounded-2xl border border-blue-200 bg-blue-600 p-6 text-white shadow-xs dark:border-blue-800 dark:bg-blue-700">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div class="space-y-1">
+                    <h2 class="text-2xl font-extrabold tracking-tight">Welcome back, {{ Str::before($user?->name ?? 'Customer', ' ') }}</h2>
+                    <p class="text-sm text-blue-100">Find an approved print shop, submit preflighted PDFs, and track live queue stages to pickup.</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+                    <a href="{{ route('shops.index') }}" wire:navigate class="inline-flex min-h-10 items-center gap-2 rounded-xl bg-white px-4 text-xs font-bold text-blue-700 hover:bg-blue-50 transition-colors">
+                        <flux:icon name="building-storefront" class="size-4" />
+                        <span>Find Printing Shops</span>
+                    </a>
+                    <a href="{{ route('orders.track') }}" wire:navigate class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-blue-400/60 bg-blue-700/60 px-4 text-xs font-bold text-white hover:bg-blue-800/70 transition-colors">
+                        <flux:icon name="magnifying-glass" class="size-4" />
+                        <span>Track an Order</span>
+                    </a>
+                    <a href="{{ route('messages.index') }}" wire:navigate class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-blue-400/60 bg-blue-700/60 px-4 text-xs font-bold text-white hover:bg-blue-800/70 transition-colors">
+                        <flux:icon name="chat-bubble-left-right" class="size-4" />
+                        <span>Messages</span>
+                    </a>
+                </div>
+            </div>
+        </section>
+
+        <!-- Summary KPI Row -->
+        <section aria-label="Customer order summary" class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="pq-card p-4 space-y-1">
+                <p class="text-xs font-semibold text-slate-500 dark:text-slate-400">Active Orders</p>
+                <p class="text-2xl font-extrabold tabular-nums text-slate-900 dark:text-white">{{ $activeOrdersCount }}</p>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400">{{ $readyOrdersCount }} ready for pickup</p>
+            </div>
+            <div class="pq-card p-4 space-y-1">
+                <p class="text-xs font-semibold text-slate-500 dark:text-slate-400">Completed Orders</p>
+                <p class="text-2xl font-extrabold tabular-nums text-emerald-700 dark:text-emerald-400">{{ $completedOrdersCount }}</p>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400">Receipts archived</p>
+            </div>
+            <div class="pq-card p-4 space-y-1">
+                <p class="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Paid</p>
+                <p class="text-2xl font-extrabold tabular-nums text-slate-900 dark:text-white">&#8369;{{ number_format($totalSpentAmount, 2) }}</p>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400">Verified settlements</p>
+            </div>
+            <div class="pq-card p-4 space-y-1">
+                <p class="text-xs font-semibold text-slate-500 dark:text-slate-400">Balance Due</p>
+                <p class="text-2xl font-extrabold tabular-nums {{ $totalBalanceDue > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-slate-900 dark:text-white' }}">&#8369;{{ number_format($totalBalanceDue, 2) }}</p>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400">{{ $totalBalanceDue > 0 ? 'Pending or pickup balance' : 'All balances settled' }}</p>
+            </div>
+        </section>
+
+        <!-- Section Header & Tab Switcher -->
         <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
             <div>
-                <h2 class="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Find a shop. Track your prints.</h2>
-                <p class="text-sm text-slate-600 dark:text-slate-400">Choose a service to compare shops. Each shop sets its own prices and availability.</p>
+                <h2 class="text-xl font-bold text-slate-900 dark:text-white tracking-tight">Find a shop. Track your prints.</h2>
+                <p class="text-xs text-slate-600 dark:text-slate-400">Choose a service to compare shops. Each shop sets its own prices and availability.</p>
             </div>
 
             <!-- Tab Buttons -->
-            <div class="flex items-center p-1 rounded-2xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shrink-0">
+            <div class="flex flex-wrap items-center p-1 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shrink-0 gap-1">
                 <button
+                    type="button"
                     wire:click="$set('active_tab', 'services')"
                     class="px-4 py-2 rounded-xl text-xs font-bold transition-colors flex items-center gap-2 cursor-pointer {{ $active_tab === 'services' ? 'bg-blue-600 text-white shadow-sm font-black' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white' }}"
                 >
                     <flux:icon name="squares-2x2" class="size-4" />
-                    <span>Find shops</span>
+                    <span>Find Services</span>
                 </button>
                 <button
+                    type="button"
+                    wire:click="$set('active_tab', 'shops')"
+                    class="px-4 py-2 rounded-xl text-xs font-bold transition-colors flex items-center gap-2 cursor-pointer {{ $active_tab === 'shops' ? 'bg-blue-600 text-white shadow-sm font-black' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white' }}"
+                >
+                    <flux:icon name="building-storefront" class="size-4" />
+                    <span>Find Shops</span>
+                </button>
+                <button
+                    type="button"
                     wire:click="$set('active_tab', 'orders')"
                     class="px-4 py-2 rounded-xl text-xs font-bold transition-colors flex items-center gap-2 cursor-pointer {{ $active_tab === 'orders' ? 'bg-blue-600 text-white shadow-sm font-black' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white' }}"
                 >
@@ -355,7 +444,91 @@ new class extends Component {
             </div>
         @endif
 
-        <!-- TAB 2: MY ORDERS & REAL-TIME PROGRESS TRACKER -->
+        <!-- TAB 2: FIND PRINT SHOPS DIRECTORY -->
+        @if ($active_tab === 'shops')
+            <div class="space-y-5" wire:poll.30s.visible>
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div class="relative w-full sm:w-80">
+                        <flux:icon name="magnifying-glass" class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-slate-400" />
+                        <input
+                            type="search"
+                            wire:model.live.debounce.250ms="shop_search"
+                            placeholder="Search shops by name or location..."
+                            class="w-full min-h-10 rounded-xl border border-slate-200 bg-white pl-10 pr-4 text-xs text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
+                        />
+                    </div>
+                    <a
+                        href="{{ route('shops.index') }}"
+                        wire:navigate
+                        class="inline-flex min-h-10 items-center gap-1.5 text-xs font-bold text-blue-700 hover:underline dark:text-blue-400 shrink-0"
+                    >
+                        <span>Open full shop directory</span>
+                        <flux:icon name="arrow-right" class="size-3.5" />
+                    </a>
+                </div>
+
+                <div class="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+                    @forelse ($directoryShops as $dirShop)
+                        <article wire:key="dash-shop-{{ $dirShop->id }}" class="pq-card p-5 flex flex-col gap-4">
+                            <div class="flex items-start justify-between gap-3">
+                                <div class="flex items-start gap-3 min-w-0">
+                                    <span class="flex size-10 shrink-0 items-center justify-center rounded-xl border border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300">
+                                        <flux:icon name="building-storefront" class="size-5" />
+                                    </span>
+                                    <div class="min-w-0 space-y-0.5">
+                                        <h3 class="break-words text-sm font-extrabold text-slate-900 dark:text-white">{{ $dirShop->name }}</h3>
+                                        <p class="text-xs text-slate-500 dark:text-slate-400">{{ $dirShop->getAttribute('address') ?: 'Contact the shop for its location' }}</p>
+                                        @if ($dirShop->operating_hours)
+                                            <p class="text-[11px] text-slate-500 dark:text-slate-400">{{ $dirShop->operating_hours }}</p>
+                                        @endif
+                                    </div>
+                                </div>
+                                <x-workload-badge :status="$dirShop->workloadStatus()" class="shrink-0" />
+                            </div>
+
+                            <div class="flex-1 space-y-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+                                @forelse ($dirShop->services as $offering)
+                                    <div wire:key="dash-service-{{ $offering->id }}" class="flex items-center justify-between gap-2 text-xs">
+                                        <span class="font-semibold text-slate-700 dark:text-slate-300">{{ ucwords(str_replace('_', ' ', $offering->service_key)) }}</span>
+                                        <x-service-status :offering="$offering" />
+                                    </div>
+                                @empty
+                                    <p class="text-xs text-slate-500 dark:text-slate-400">Online services are being configured.</p>
+                                @endforelse
+                            </div>
+
+                            <div class="flex items-center gap-2">
+                                <a
+                                    href="{{ route('shops.show', $dirShop->id) }}"
+                                    wire:navigate
+                                    class="flex-1 inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 text-xs font-bold text-white hover:bg-blue-700 transition-colors"
+                                >
+                                    <span>View Shop</span>
+                                    <flux:icon name="arrow-right" class="size-3.5" />
+                                </a>
+                                <a
+                                    href="{{ route('messages.index', ['shop' => $dirShop->id]) }}"
+                                    wire:navigate
+                                    aria-label="Message {{ $dirShop->name }}"
+                                    title="Message {{ $dirShop->name }}"
+                                    class="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:border-blue-600 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 transition-colors"
+                                >
+                                    <flux:icon name="chat-bubble-left-right" class="size-4" />
+                                </a>
+                            </div>
+                        </article>
+                    @empty
+                        <div class="pq-card p-10 text-center border-dashed md:col-span-2 lg:col-span-3 space-y-2">
+                            <flux:icon name="building-storefront" class="size-10 mx-auto text-slate-400" />
+                            <p class="text-sm font-bold text-slate-800 dark:text-slate-200">No print shops found</p>
+                            <p class="text-xs text-slate-500 dark:text-slate-400">Try clearing your search or check back when more shops are approved.</p>
+                        </div>
+                    @endforelse
+                </div>
+            </div>
+        @endif
+
+        <!-- TAB 3: MY ORDERS & REAL-TIME PROGRESS TRACKER -->
         @if ($active_tab === 'orders')
             <div class="space-y-6">
                 @if ($payment_feedback)
@@ -364,18 +537,32 @@ new class extends Component {
                     </div>
                 @endif
 
-                @if ($orders->isEmpty())
+                @if ($orders->isNotEmpty())
+                    <div class="flex flex-wrap items-center gap-2">
+                        @foreach (['all' => 'All (' . $orders->count() . ')', 'active' => 'In Progress (' . $activeOrdersCount . ')', 'ready' => 'Ready (' . $readyOrdersCount . ')', 'completed' => 'Completed (' . $completedOrdersCount . ')', 'cancelled' => 'Cancelled'] as $filterKey => $filterLabel)
+                            <button
+                                type="button"
+                                wire:click="$set('order_status_filter', '{{ $filterKey }}')"
+                                class="rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer {{ $this->order_status_filter === $filterKey ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-blue-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300' }}"
+                            >
+                                {{ $filterLabel }}
+                            </button>
+                        @endforeach
+                    </div>
+                @endif
+
+                @if ($filteredOrders->isEmpty())
                     <div class="pq-card p-12 text-center border-dashed space-y-3">
                         <flux:icon name="shopping-bag" class="size-12 mx-auto text-slate-400 dark:text-slate-600" />
-                        <div class="text-sm font-bold text-slate-800 dark:text-slate-300">You haven't placed any printing orders yet</div>
-                        <p class="text-xs text-slate-500 dark:text-slate-400">Order thesis hardbounds online to track real-time progress right from your screen.</p>
+                        <div class="text-sm font-bold text-slate-800 dark:text-slate-300">{{ $orders->isEmpty() ? "You haven't placed any printing orders yet" : 'No orders match this status filter' }}</div>
+                        <p class="text-xs text-slate-500 dark:text-slate-400">Order thesis hardbounds or documents online to track real-time progress right from your screen.</p>
                         <a href="{{ route('customer.order-thesis') }}" wire:navigate class="inline-block px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold mt-2">
                             Place Your First Order &rarr;
                         </a>
                     </div>
                 @else
                     <div class="space-y-6">
-                        @foreach ($orders as $order)
+                        @foreach ($filteredOrders as $order)
                             @php
                                 $stage = $order->currentStageIndex();
                                 $remainingBalance = max(0.0, round((float) $order->total_amount - (float) $order->amount_paid, 2));
