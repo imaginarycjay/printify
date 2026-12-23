@@ -1,13 +1,17 @@
 <?php
 
 use App\Exceptions\InsufficientStockException;
+use App\Models\CatalogProduct;
 use App\Models\InventoryItem;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\PrintShop;
+use App\Models\TarpaulinConfig;
 use App\Models\User;
+use App\Services\CatalogProductPricingService;
 use App\Services\CounterPosService;
 use App\Services\OrderCheckoutService;
+use App\Services\TarpaulinPricingService;
 use Flux\Flux;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Title;
@@ -23,7 +27,29 @@ new #[Title('Walk-In Counter POS')] class extends Component
         $view->layout('layouts.app');
     }
 
-    public string $builder_mode = 'document_printing'; // document_printing, thesis_binding, retail_addon
+    public string $builder_mode = 'document_printing'; // document_printing, thesis_binding, tarpaulin, custom_product, retail_addon
+
+    // Tarpaulin POS builder inputs
+    public float $tarp_width_ft = 4.0;
+
+    public float $tarp_height_ft = 6.0;
+
+    public string $tarp_material_key = '10oz_standard';
+
+    public string $tarp_eyelet_mode = 'corners_4';
+
+    public int $tarp_copies = 1;
+
+    // Custom Product POS builder inputs
+    public ?int $custom_product_id = null;
+
+    public ?int $custom_variant_id = null;
+
+    public int $custom_qty = 1;
+
+    public float $custom_width = 2.0;
+
+    public float $custom_height = 3.0;
 
     // Document Printing builder inputs
     public int $doc_total_pages = 10;
@@ -229,6 +255,81 @@ new #[Title('Walk-In Counter POS')] class extends Component
         $this->syncSuggestedTendered();
     }
 
+    public function addTarpaulinToCart(TarpaulinPricingService $tarpService): void
+    {
+        $shop = $this->shop;
+        if (! $shop) {
+            return;
+        }
+
+        $this->errorBanner = null;
+        $payload = [
+            'service_key' => 'tarpaulin',
+            'width_ft' => $this->tarp_width_ft,
+            'height_ft' => $this->tarp_height_ft,
+            'material_key' => $this->tarp_material_key,
+            'eyelet_mode' => $this->tarp_eyelet_mode,
+            'copies_count' => max(1, $this->tarp_copies),
+        ];
+
+        try {
+            $pricing = $tarpService->calculate($shop, $payload);
+        } catch (ValidationException $e) {
+            $this->errorBanner = (string) collect($e->errors())->flatten()->first();
+
+            return;
+        }
+
+        $this->cart[] = array_merge($payload, [
+            'label' => "Tarpaulin {$pricing['width_ft']}x{$pricing['height_ft']}ft ({$pricing['material_name']}, {$pricing['copies_count']}x)",
+            'total_price' => $pricing['total_price'],
+            'rush_fee' => $pricing['rush_fee'],
+        ]);
+
+        $this->syncSuggestedTendered();
+    }
+
+    public function addCustomProductToCart(CatalogProductPricingService $pricingService): void
+    {
+        $shop = $this->shop;
+        if (! $shop || ! $this->custom_product_id) {
+            return;
+        }
+
+        $this->errorBanner = null;
+        $product = CatalogProduct::where('print_shop_id', $shop->id)->readyForSale()->find($this->custom_product_id);
+        if (! $product instanceof CatalogProduct) {
+            $this->errorBanner = 'Selected custom product is unavailable or requires setup.';
+
+            return;
+        }
+
+        $payload = [
+            'service_key' => 'custom_product',
+            'catalog_product_id' => $product->id,
+            'variant_id' => $this->custom_variant_id,
+            'copies_count' => max(1, $this->custom_qty),
+            'width' => $this->custom_width,
+            'height' => $this->custom_height,
+        ];
+
+        try {
+            $pricing = $pricingService->calculate($shop, $product, $payload, validateRequired: false);
+        } catch (ValidationException $e) {
+            $this->errorBanner = (string) collect($e->errors())->flatten()->first();
+
+            return;
+        }
+
+        $this->cart[] = array_merge($payload, [
+            'label' => "{$product->name} - {$pricing['variant']->name} ({$pricing['quantity']}x)",
+            'total_price' => $pricing['total_price'],
+            'rush_fee' => 100.00,
+        ]);
+
+        $this->syncSuggestedTendered();
+    }
+
     public function addRetailToCart(): void
     {
         $shop = $this->shop;
@@ -383,6 +484,15 @@ new #[Title('Walk-In Counter POS')] class extends Component
             ->orderBy('name')
             ->get();
 
+        $catalogProducts = CatalogProduct::where('print_shop_id', $shop->id)
+            ->readyForSale()
+            ->with('variants')
+            ->orderBy('name')
+            ->get();
+
+        $tarpaulinConfig = TarpaulinConfig::where('print_shop_id', $shop->id)->first();
+        $tarpaulinMaterials = $tarpaulinConfig ? $tarpaulinConfig->resolvedMaterials() : TarpaulinConfig::defaultMaterials();
+
         $shopCustomerIds = Order::where('print_shop_id', $shop->id)
             ->where('customer_id', '!=', $shop->user_id)
             ->distinct()
@@ -457,6 +567,14 @@ new #[Title('Walk-In Counter POS')] class extends Component
                     <button type="button" wire:click="$set('builder_mode', 'thesis_binding')" class="px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5 {{ $builder_mode === 'thesis_binding' ? 'bg-indigo-600 text-white' : 'bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800' }}">
                         <flux:icon name="book-open" class="size-4" />
                         <span>Thesis Binding</span>
+                    </button>
+                    <button type="button" wire:click="$set('builder_mode', 'tarpaulin')" class="px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5 {{ $builder_mode === 'tarpaulin' ? 'bg-purple-600 text-white' : 'bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800' }}">
+                        <flux:icon name="photo" class="size-4" />
+                        <span>Tarpaulin</span>
+                    </button>
+                    <button type="button" wire:click="$set('builder_mode', 'custom_product')" class="px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5 {{ $builder_mode === 'custom_product' ? 'bg-violet-600 text-white' : 'bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800' }}">
+                        <flux:icon name="squares-plus" class="size-4" />
+                        <span>Custom Products ({{ $catalogProducts->count() }})</span>
                     </button>
                     <button type="button" wire:click="$set('builder_mode', 'retail_addon')" class="px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5 {{ $builder_mode === 'retail_addon' ? 'bg-emerald-600 text-white' : 'bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800' }}">
                         <flux:icon name="tag" class="size-4" />
@@ -603,6 +721,103 @@ new #[Title('Walk-In Counter POS')] class extends Component
                                 <span>Add Thesis Binding to Counter Cart</span>
                             </button>
                         </div>
+                    </div>
+                @elseif ($builder_mode === 'tarpaulin')
+                    <div class="space-y-4">
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div class="space-y-1">
+                                <label class="text-xs font-bold text-slate-700 dark:text-slate-300">Width (ft)</label>
+                                <input wire:model.live="tarp_width_ft" type="number" step="0.5" min="0.5" class="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-xs tabular-nums" />
+                            </div>
+                            <div class="space-y-1">
+                                <label class="text-xs font-bold text-slate-700 dark:text-slate-300">Height (ft)</label>
+                                <input wire:model.live="tarp_height_ft" type="number" step="0.5" min="0.5" class="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-xs tabular-nums" />
+                            </div>
+                            <div class="space-y-1">
+                                <label class="text-xs font-bold text-slate-700 dark:text-slate-300">Copies</label>
+                                <input wire:model.live="tarp_copies" type="number" min="1" class="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-xs tabular-nums" />
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div class="space-y-1">
+                                <label class="text-xs font-bold text-slate-700 dark:text-slate-300">Material Grade</label>
+                                <select wire:model.live="tarp_material_key" class="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-xs font-semibold">
+                                    @foreach ($tarpaulinMaterials as $tm)
+                                        <option value="{{ $tm['key'] }}">{{ $tm['name'] }} (₱{{ number_format((float) $tm['price_per_sqft'], 2) }}/sq.ft.)</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <div class="space-y-1">
+                                <label class="text-xs font-bold text-slate-700 dark:text-slate-300">Eyelets</label>
+                                <select wire:model.live="tarp_eyelet_mode" class="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-xs font-semibold">
+                                    <option value="corners_4">4 Corner Eyelets</option>
+                                    <option value="perimeter_2ft">Every 2 ft Perimeter</option>
+                                    <option value="none">No Eyelets</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="flex justify-end">
+                            <button type="button" wire:click="addTarpaulinToCart" class="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
+                                <flux:icon name="plus" class="size-4" />
+                                <span>Add Tarpaulin to Counter Cart</span>
+                            </button>
+                        </div>
+                    </div>
+                @elseif ($builder_mode === 'custom_product')
+                    <div class="space-y-4">
+                        @if ($catalogProducts->isEmpty())
+                            <div class="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                                No published custom catalog products yet. Create one inside <a href="{{ route('owner.catalog.index') }}" wire:navigate class="font-bold text-blue-600 underline">Product Catalog &amp; Builder</a>.
+                            </div>
+                        @else
+                            @php
+                                $selectedPosProduct = $custom_product_id ? $catalogProducts->firstWhere('id', $custom_product_id) : null;
+                            @endphp
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div class="space-y-1">
+                                    <label class="text-xs font-bold text-slate-700 dark:text-slate-300">Custom Product</label>
+                                    <select wire:model.live="custom_product_id" class="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-xs font-semibold">
+                                        <option value="">Choose a product...</option>
+                                        @foreach ($catalogProducts as $cpItem)
+                                            <option value="{{ $cpItem->id }}">{{ $cpItem->name }} (from ₱{{ number_format($cpItem->startingPrice(), 2) }})</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="space-y-1">
+                                    <label class="text-xs font-bold text-slate-700 dark:text-slate-300">Variant</label>
+                                    <select wire:model.live="custom_variant_id" class="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-xs font-semibold">
+                                        <option value="">Default variant</option>
+                                        @if ($selectedPosProduct)
+                                            @foreach ($selectedPosProduct->variants->where('is_active', true) as $sv)
+                                                <option value="{{ $sv->id }}">{{ $sv->name }} (₱{{ number_format((float) $sv->selling_price, 2) }})</option>
+                                            @endforeach
+                                        @endif
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div class="space-y-1">
+                                    <label class="text-xs font-bold text-slate-700 dark:text-slate-300">Quantity</label>
+                                    <input wire:model.live="custom_qty" type="number" min="1" class="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-xs tabular-nums" />
+                                </div>
+                                @if ($selectedPosProduct && $selectedPosProduct->pricing_mode === \App\Models\CatalogProduct::PRICING_AREA_FORMULA)
+                                    <div class="space-y-1">
+                                        <label class="text-xs font-bold text-slate-700 dark:text-slate-300">Width</label>
+                                        <input wire:model.live="custom_width" type="number" step="0.1" min="0.1" class="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-xs tabular-nums" />
+                                    </div>
+                                    <div class="space-y-1">
+                                        <label class="text-xs font-bold text-slate-700 dark:text-slate-300">Height</label>
+                                        <input wire:model.live="custom_height" type="number" step="0.1" min="0.1" class="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-xs tabular-nums" />
+                                    </div>
+                                @endif
+                            </div>
+                            <div class="flex justify-end">
+                                <button type="button" wire:click="addCustomProductToCart" class="px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
+                                    <flux:icon name="plus" class="size-4" />
+                                    <span>Add Custom Product to Counter Cart</span>
+                                </button>
+                            </div>
+                        @endif
                     </div>
                 @else
                     <div class="space-y-4">

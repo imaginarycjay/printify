@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Exceptions\InsufficientStockException;
+use App\Models\CatalogProductBom;
 use App\Models\DocumentPrintingConfig;
 use App\Models\InventoryItem;
 use App\Models\Order;
@@ -10,6 +11,7 @@ use App\Models\OrderItem;
 use App\Models\PrintShop;
 use App\Models\ServiceBom;
 use App\Models\StockMovement;
+use App\Models\TarpaulinConfig;
 use App\Models\ThesisBindingBomItem;
 use App\Models\ThesisBindingConfig;
 use App\Models\User;
@@ -411,6 +413,18 @@ class InventoryDeductionService
         $serviceKey = $orderItem->resolvedServiceKey();
         $requirements = [];
 
+        if ($orderItem->catalog_product_id !== null) {
+            return $this->mergeRequirementsByItem(
+                $this->resolveRequirementsForCatalogProduct($shop, $orderItem)
+            );
+        }
+
+        if ($serviceKey === 'tarpaulin') {
+            return $this->mergeRequirementsByItem(
+                $this->resolveRequirementsForTarpaulin($shop, $orderItem)
+            );
+        }
+
         /** @var Collection<int, ServiceBom> $serviceBoms */
         $serviceBoms = ServiceBom::where('print_shop_id', $shop->id)
             ->where('service_key', $serviceKey)
@@ -426,6 +440,166 @@ class InventoryDeductionService
         }
 
         return $this->mergeRequirementsByItem($requirements);
+    }
+
+    /**
+     * Resolve composite multi-material BOM requirements for a custom CatalogProduct order item.
+     *
+     * @return array<int, array{item_id: int, quantity: float, note: string}>
+     */
+    protected function resolveRequirementsForCatalogProduct(PrintShop $shop, OrderItem $orderItem): array
+    {
+        $productId = $orderItem->catalog_product_id;
+        if ($productId === null) {
+            return [];
+        }
+
+        $specs = is_array($orderItem->specifications) ? $orderItem->specifications : [];
+        $copies = max(1, (int) $orderItem->copies_count);
+        $billableArea = max(1.0, (float) ($specs['billable_area'] ?? 1.0));
+        $selectedOptionLabels = array_map(
+            static fn (mixed $label): string => strtolower(trim((string) $label)),
+            is_array($specs['selected_option_labels'] ?? null) ? $specs['selected_option_labels'] : [],
+        );
+
+        /** @var Collection<int, CatalogProductBom> $boms */
+        $boms = CatalogProductBom::query()
+            ->where('catalog_product_id', $productId)
+            ->where(function (Builder $query) use ($orderItem): void {
+                $query->whereNull('catalog_product_variant_id');
+                if ($orderItem->catalog_product_variant_id !== null) {
+                    $query->orWhere('catalog_product_variant_id', $orderItem->catalog_product_variant_id);
+                }
+            })
+            ->with('inventoryItem')
+            ->get();
+
+        $requirements = [];
+        foreach ($boms as $bom) {
+            $item = $bom->inventoryItem;
+            if (! $item instanceof InventoryItem || $item->print_shop_id !== $shop->id) {
+                continue;
+            }
+
+            if (is_string($bom->condition_option_label) && trim($bom->condition_option_label) !== '') {
+                $expected = strtolower(trim($bom->condition_option_label));
+                if (! in_array($expected, $selectedOptionLabels, true)) {
+                    continue;
+                }
+            }
+
+            $qty = match ($bom->usage_type) {
+                CatalogProductBom::USAGE_PER_AREA => round($billableArea * $copies * (float) $bom->usage_qty, 2),
+                CatalogProductBom::USAGE_FIXED => round((float) $bom->usage_qty, 2),
+                default => round($copies * (float) $bom->usage_qty, 2),
+            };
+
+            if ($qty > 0.0) {
+                $requirements[] = [
+                    'item_id' => $item->id,
+                    'quantity' => $qty,
+                    'note' => $bom->component_name,
+                ];
+            }
+        }
+
+        // Also deduct any inventory-linked add-ons selected by the customer
+        $addons = is_array($orderItem->selected_addons) ? $orderItem->selected_addons : [];
+        foreach ($addons as $addon) {
+            $invId = $addon['inventory_item_id'] ?? 0;
+            $addonQty = max(1, (int) $addon['qty']);
+            if ($invId > 0) {
+                $inv = InventoryItem::where('print_shop_id', $shop->id)->find($invId);
+                if ($inv instanceof InventoryItem) {
+                    $requirements[] = [
+                        'item_id' => $inv->id,
+                        'quantity' => (float) $addonQty,
+                        'note' => 'Add-on: '.$addon['name'],
+                    ];
+                }
+            }
+        }
+
+        return $requirements;
+    }
+
+    /**
+     * Resolve coupled 4-part BOQ requirements for a Dedicated Tarpaulin order item.
+     *
+     * @return array<int, array{item_id: int, quantity: float, note: string}>
+     */
+    protected function resolveRequirementsForTarpaulin(PrintShop $shop, OrderItem $orderItem): array
+    {
+        $config = TarpaulinConfig::where('print_shop_id', $shop->id)->first();
+        if ($config && ! $config->auto_deduct_inventory) {
+            return [];
+        }
+
+        $specs = is_array($orderItem->specifications) ? $orderItem->specifications : [];
+        $copies = max(1, (int) $orderItem->copies_count);
+        $billableSqft = max(1.0, (float) ($specs['billable_sqft'] ?? 1.0));
+        $consumedRollSqft = max($billableSqft * $copies, (float) ($specs['consumed_roll_sqft'] ?? ($billableSqft * $copies)));
+        $eyeletCount = max(0, (int) ($specs['eyelet_count_total'] ?? 0));
+        $dowelCount = max(0, (int) ($specs['dowel_count_total'] ?? 0));
+        $requirements = [];
+
+        // 1. Roll media
+        $materialInvId = isset($specs['material_inventory_item_id']) && is_numeric($specs['material_inventory_item_id'])
+            ? (int) $specs['material_inventory_item_id']
+            : null;
+        if ($materialInvId !== null) {
+            $rollItem = InventoryItem::where('print_shop_id', $shop->id)->find($materialInvId);
+            if ($rollItem instanceof InventoryItem) {
+                $requirements[] = [
+                    'item_id' => $rollItem->id,
+                    'quantity' => round($consumedRollSqft, 2),
+                    'note' => 'Tarpaulin Roll Media ('.($specs['material_name'] ?? 'Roll').')',
+                ];
+            }
+        }
+
+        if ($config instanceof TarpaulinConfig) {
+            // 2. Eco-solvent ink (ml)
+            if ($config->bom_ink_item_id !== null && (float) $config->bom_ink_ml_per_sqft > 0.0) {
+                $inkItem = InventoryItem::where('print_shop_id', $shop->id)->find($config->bom_ink_item_id);
+                if ($inkItem instanceof InventoryItem) {
+                    $inkMl = round($billableSqft * $copies * (float) $config->bom_ink_ml_per_sqft, 2);
+                    if ($inkMl > 0.0) {
+                        $requirements[] = [
+                            'item_id' => $inkItem->id,
+                            'quantity' => $inkMl,
+                            'note' => 'Eco-Solvent Ink',
+                        ];
+                    }
+                }
+            }
+
+            // 3. Metal eyelets
+            if ($config->bom_eyelet_item_id !== null && $eyeletCount > 0) {
+                $eyeletItem = InventoryItem::where('print_shop_id', $shop->id)->find($config->bom_eyelet_item_id);
+                if ($eyeletItem instanceof InventoryItem) {
+                    $requirements[] = [
+                        'item_id' => $eyeletItem->id,
+                        'quantity' => (float) $eyeletCount,
+                        'note' => 'Metal Eyelets',
+                    ];
+                }
+            }
+
+            // 4. Wood / PVC dowels
+            if ($config->bom_dowel_item_id !== null && $dowelCount > 0) {
+                $dowelItem = InventoryItem::where('print_shop_id', $shop->id)->find($config->bom_dowel_item_id);
+                if ($dowelItem instanceof InventoryItem) {
+                    $requirements[] = [
+                        'item_id' => $dowelItem->id,
+                        'quantity' => (float) $dowelCount,
+                        'note' => 'Tarpaulin Dowels',
+                    ];
+                }
+            }
+        }
+
+        return $requirements;
     }
 
     /**

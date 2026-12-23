@@ -3,11 +3,13 @@
 namespace App\Services;
 
 use App\Exceptions\InsufficientStockException;
+use App\Models\CatalogProduct;
 use App\Models\DocumentPrintingConfig;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\PlatformSetting;
 use App\Models\PrintShop;
+use App\Models\TarpaulinConfig;
 use App\Models\ThesisBindingConfig;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
@@ -248,6 +250,37 @@ class OrderCheckoutService
     }
 
     /**
+     * Enforce global platform upload size and allowed artwork MIME extensions.
+     *
+     * @param  array<int, string>  $allowedMimes
+     *
+     * @throws ValidationException
+     */
+    public function validateArtworkUpload(?UploadedFile $file, bool $required = false, array $allowedMimes = ['pdf', 'png', 'jpg', 'jpeg', 'webp'], string $field = 'document_file'): void
+    {
+        $maxUploadMb = max(1, PlatformSetting::current()->max_upload_mb);
+        $cleanMimes = array_values(array_filter(array_map(
+            static fn (string $m): string => strtolower(trim($m)),
+            $allowedMimes,
+        )));
+        if ($cleanMimes === []) {
+            $cleanMimes = ['pdf', 'png', 'jpg', 'jpeg', 'webp'];
+        }
+        $mimesRule = implode(',', $cleanMimes);
+        $rules = [$required ? 'required' : 'nullable', 'file', "mimes:{$mimesRule}", 'max:'.($maxUploadMb * 1024)];
+
+        Validator::make(
+            [$field => $file],
+            [$field => $rules],
+            [
+                "{$field}.required" => 'Please upload your print-ready artwork file.',
+                "{$field}.mimes" => 'Uploaded file must be one of: '.strtoupper(implode(', ', $cleanMimes)).'.',
+                "{$field}.max" => "Uploaded file exceeds the platform limit of {$maxUploadMb} MB.",
+            ],
+        )->validate();
+    }
+
+    /**
      * Place a single- or multi-item order under one parent Order, storing pending_payment and reserving BOM stock atomically.
      *
      * @param  array<int, array<string, mixed>>  $cartItems
@@ -281,14 +314,21 @@ class OrderCheckoutService
             ->values();
 
         foreach ($distinctServices as $serviceKey) {
+            if ($serviceKey === 'custom_product') {
+                continue;
+            }
             $offering = $shop->services()->where('service_key', $serviceKey)->first();
             abort_unless($offering !== null && $offering->acceptsOrders(), 422, "Service [{$serviceKey}] is currently unavailable or paused.");
         }
 
         $thesisConfig = ThesisBindingConfig::where('print_shop_id', $shop->id)->first();
+        $tarpaulinConfig = TarpaulinConfig::where('print_shop_id', $shop->id)->first();
+        $tarpaulinPricingService = app(TarpaulinPricingService::class);
+        $catalogPricingService = app(CatalogProductPricingService::class);
         $preparedItems = [];
         $subtotalAmount = 0.0;
         $applicableRushFee = 0.0;
+        $maxLeadDays = 1;
 
         foreach ($cartItems as $index => $rawItem) {
             $serviceKey = (string) ($rawItem['service_key'] ?? 'document_printing');
@@ -296,7 +336,110 @@ class OrderCheckoutService
             $uploadedFile = ($rawItem['document_file'] ?? null) instanceof UploadedFile ? $rawItem['document_file'] : null;
             $existingPath = is_string($rawItem['existing_file_path'] ?? null) ? $rawItem['existing_file_path'] : null;
 
-            if ($serviceKey === 'thesis_binding') {
+            if ($serviceKey === 'custom_product' || isset($rawItem['catalog_product_id'])) {
+                $productId = (int) ($rawItem['catalog_product_id'] ?? 0);
+                /** @var CatalogProduct|null $product */
+                $product = CatalogProduct::where('print_shop_id', $shop->id)->readyForSale()->find($productId);
+                abort_unless($product instanceof CatalogProduct, 422, 'Selected custom product is unavailable or requires setup.');
+
+                $requireArtwork = $product->requires_artwork === CatalogProduct::ARTWORK_REQUIRED && $existingPath === null;
+                $this->validateArtworkUpload(
+                    $uploadedFile,
+                    $requireArtwork,
+                    is_array($product->allowed_file_types) ? $product->allowed_file_types : ['pdf', 'png', 'jpg', 'jpeg', 'webp'],
+                    "items.{$index}.document_file",
+                );
+
+                $pricing = $catalogPricingService->calculate($shop, $product, $rawItem);
+                $variant = $pricing['variant'];
+                $paperLabel = $pricing['width'] !== null && $pricing['height'] !== null
+                    ? "{$pricing['width']} x {$pricing['height']} {$product->unit_label}"
+                    : ($variant->unit_label ?: $product->unit_label);
+
+                $preparedItems[] = [
+                    'service_key' => $product->template_key ?: 'custom_product',
+                    'catalog_product_id' => $product->id,
+                    'catalog_product_variant_id' => $variant->id,
+                    'binding_type' => 'none',
+                    'fulfillment_type' => OrderItem::FULFILLMENT_FULL_PACKAGE,
+                    'is_paper_received' => true,
+                    'estimated_spine_thickness_mm' => 0.0,
+                    'bw_pages_count' => 0,
+                    'color_pages_count' => 0,
+                    'total_pages_count' => 0,
+                    'specifications' => $pricing['specifications'],
+                    'cover_color' => null,
+                    'foil_color' => null,
+                    'paper_size' => $paperLabel,
+                    'copies_count' => $pricing['quantity'],
+                    'custom_fields_data' => $pricing['form_answers'],
+                    'selected_addons' => $pricing['selected_addons'],
+                    'uploaded_file' => $uploadedFile,
+                    'existing_file_path' => $existingPath,
+                    'document_original_name' => $rawItem['document_original_name'] ?? null,
+                    'preflight_metadata' => is_array($rawItem['preflight_metadata'] ?? null) ? $rawItem['preflight_metadata'] : null,
+                    'unit_price' => $pricing['unit_price'],
+                    'total_price' => $pricing['total_price'],
+                    'upload_folder' => 'orders/custom',
+                ];
+
+                $subtotalAmount += $pricing['total_price'];
+                $applicableRushFee = max($applicableRushFee, 100.00);
+                $maxLeadDays = max($maxLeadDays, max(1, (int) $product->lead_time_days));
+            } elseif ($serviceKey === 'tarpaulin') {
+                $requireArtwork = $existingPath === null && (bool) ($rawItem['require_artwork'] ?? false);
+                $this->validateArtworkUpload(
+                    $uploadedFile,
+                    $requireArtwork,
+                    ['pdf', 'png', 'jpg', 'jpeg', 'webp'],
+                    "items.{$index}.document_file",
+                );
+
+                $pricing = $tarpaulinPricingService->calculate($shop, $rawItem);
+                $preparedItems[] = [
+                    'service_key' => 'tarpaulin',
+                    'catalog_product_id' => null,
+                    'catalog_product_variant_id' => null,
+                    'binding_type' => 'none',
+                    'fulfillment_type' => OrderItem::FULFILLMENT_FULL_PACKAGE,
+                    'is_paper_received' => true,
+                    'estimated_spine_thickness_mm' => 0.0,
+                    'bw_pages_count' => 0,
+                    'color_pages_count' => 0,
+                    'total_pages_count' => 0,
+                    'specifications' => $pricing['specifications'],
+                    'cover_color' => null,
+                    'foil_color' => null,
+                    'paper_size' => "{$pricing['width_ft']}ft x {$pricing['height_ft']}ft",
+                    'copies_count' => $pricing['copies_count'],
+                    'custom_fields_data' => [
+                        'service_key' => 'tarpaulin',
+                        'material' => $pricing['material_name'],
+                        'dimensions' => "{$pricing['width_ft']}ft x {$pricing['height_ft']}ft ({$pricing['billable_sqft']} sq.ft.)",
+                        'eyelets' => "{$pricing['eyelet_count_total']} pcs ({$pricing['eyelet_mode']})",
+                        'seaming' => $pricing['include_seaming'] ? 'Yes' : 'No',
+                        'dowels' => $pricing['dowel_type'] === 'none' ? 'None' : ucfirst($pricing['dowel_type']),
+                    ],
+                    'selected_addons' => null,
+                    'uploaded_file' => $uploadedFile,
+                    'existing_file_path' => $existingPath,
+                    'document_original_name' => $rawItem['document_original_name'] ?? null,
+                    'preflight_metadata' => is_array($rawItem['preflight_metadata'] ?? null)
+                        ? $rawItem['preflight_metadata']
+                        : ($pricing['effective_dpi'] !== null ? [
+                            'effective_dpi' => $pricing['effective_dpi'],
+                            'dpi_warning' => $pricing['dpi_warning'],
+                            'min_recommended_dpi' => $pricing['min_recommended_dpi'],
+                        ] : null),
+                    'unit_price' => $pricing['unit_price'],
+                    'total_price' => $pricing['total_price'],
+                    'upload_folder' => 'orders/tarpaulin',
+                ];
+
+                $subtotalAmount += $pricing['total_price'];
+                $applicableRushFee = max($applicableRushFee, $pricing['rush_fee']);
+                $maxLeadDays = max($maxLeadDays, $tarpaulinConfig !== null ? (int) $tarpaulinConfig->standard_lead_time_days : 1);
+            } elseif ($serviceKey === 'thesis_binding') {
                 $this->validateBindingLimits($shop, $rawItem);
                 $isCoverOnly = ($rawItem['fulfillment_type'] ?? OrderItem::FULFILLMENT_FULL_PACKAGE) === OrderItem::FULFILLMENT_COVER_ONLY;
                 $requirePdf = ! $isCoverOnly && $thesisConfig !== null && (bool) $thesisConfig->require_pdf_upload && $existingPath === null;
@@ -387,7 +530,7 @@ class OrderCheckoutService
             ? ($isRush
                 ? ($thesisConfig !== null ? (int) $thesisConfig->rush_lead_time_days : 1)
                 : ($thesisConfig !== null ? (int) $thesisConfig->standard_lead_time_days : 4))
-            : ($isRush ? 1 : 2);
+            : ($isRush ? 1 : max(2, $maxLeadDays));
 
         $incomingBytes = 0;
         foreach ($preparedItems as $itemData) {
@@ -443,7 +586,9 @@ class OrderCheckoutService
                     $uploadedFile = $itemData['uploaded_file'] instanceof UploadedFile ? $itemData['uploaded_file'] : null;
 
                     if ($uploadedFile instanceof UploadedFile) {
-                        $folder = $itemData['service_key'] === 'thesis_binding' ? 'orders/manuscripts' : 'orders/documents';
+                        $folder = is_string($itemData['upload_folder'] ?? null)
+                            ? $itemData['upload_folder']
+                            : ($itemData['service_key'] === 'thesis_binding' ? 'orders/manuscripts' : 'orders/documents');
                         $stored = $uploadedFile->store($folder, 'local');
                         if (is_string($stored)) {
                             $filePath = $stored;
@@ -459,6 +604,8 @@ class OrderCheckoutService
                     OrderItem::create([
                         'order_id' => $order->id,
                         'service_key' => $itemData['service_key'],
+                        'catalog_product_id' => $itemData['catalog_product_id'] ?? null,
+                        'catalog_product_variant_id' => $itemData['catalog_product_variant_id'] ?? null,
                         'binding_type' => $itemData['binding_type'],
                         'fulfillment_type' => $itemData['fulfillment_type'],
                         'is_paper_received' => $itemData['is_paper_received'],
@@ -466,6 +613,7 @@ class OrderCheckoutService
                         'bw_pages_count' => $itemData['bw_pages_count'],
                         'color_pages_count' => $itemData['color_pages_count'],
                         'total_pages_count' => $itemData['total_pages_count'],
+                        'specifications' => $itemData['specifications'] ?? null,
                         'cover_color' => $itemData['cover_color'],
                         'foil_color' => $itemData['foil_color'],
                         'paper_size' => $itemData['paper_size'],

@@ -1,10 +1,12 @@
 <?php
 
+use App\Models\CatalogProduct;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\Printer;
 use App\Models\PrintShop;
 use App\Models\ShopService;
+use App\Services\CatalogProductTemplateService;
 use App\Services\PrintServiceCatalog;
 use App\Services\StorageTelemetryService;
 use Illuminate\Support\Carbon;
@@ -41,14 +43,20 @@ new class extends Component
             ->where('service_key', $serviceKey)
             ->first();
 
+        $nowActive = true;
         if ($existing) {
-            $existing->update(['is_active' => ! $existing->is_active]);
+            $nowActive = ! $existing->is_active;
+            $existing->update(['is_active' => $nowActive]);
         } else {
             ShopService::create([
                 'print_shop_id' => $shop->id,
                 'service_key' => $serviceKey,
                 'is_active' => true,
             ]);
+        }
+
+        if ($nowActive && in_array($serviceKey, PrintServiceCatalog::tier2TemplateKeys(), true)) {
+            app(CatalogProductTemplateService::class)->ensureTemplateForAppStoreKey($shop, $serviceKey);
         }
 
         $this->dispatch('toast', message: 'Services updated successfully.');
@@ -137,6 +145,12 @@ new class extends Component
         $printers = $shop ? $shop->printers()->get() : collect();
         $onlinePrintersCount = $printers->where('status', Printer::STATUS_ONLINE)->count();
         $bridgeOnlineCount = $printers->filter(fn (Printer $p) => $p->isBridgeMode() && $p->isBridgeOnline())->count();
+
+        $tier2ProductsByKey = $shop
+            ? CatalogProduct::where('print_shop_id', $shop->id)
+                ->whereNotNull('template_key')
+                ->pluck('id', 'template_key')
+            : collect();
 
         $storageSummary = $shop ? app(StorageTelemetryService::class)->shopSummary($shop) : null;
 
@@ -408,13 +422,16 @@ new class extends Component
                 @foreach ($installedApps as $app)
                     @php
                         $isPreinstalled = ! empty($app['is_preinstalled']);
+                        $seededProductId = $tier2ProductsByKey->get($app['key']);
                         $route = match ($app['key']) {
                             'analytics_hub' => route('owner.analytics-hub'),
                             'inventory_hub' => route('owner.inventory-hub'),
                             'production_hub' => route('owner.production-hub'),
+                            'product_catalog' => route('owner.catalog.index'),
+                            'tarpaulin' => route('owner.tarpaulin'),
                             'thesis_binding' => route('owner.thesis-binding'),
                             'document_printing' => route('owner.document-printing'),
-                            default => null,
+                            default => $seededProductId ? route('owner.catalog.edit', $seededProductId) : route('owner.catalog.index'),
                         };
                     @endphp
                     @if ($route)

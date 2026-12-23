@@ -18,10 +18,11 @@ class BusinessOwnerWizardTest extends TestCase
     {
         $services = PrintServiceCatalog::all();
 
-        $this->assertCount(11, $services);
+        $this->assertCount(12, $services);
         $this->assertArrayHasKey('analytics_hub', $services);
         $this->assertArrayHasKey('inventory_hub', $services);
         $this->assertArrayHasKey('production_hub', $services);
+        $this->assertArrayHasKey('product_catalog', $services);
         $this->assertArrayNotHasKey('web_builder', $services);
         $this->assertArrayHasKey('thesis_binding', $services);
         $this->assertArrayHasKey('document_printing', $services);
@@ -34,6 +35,7 @@ class BusinessOwnerWizardTest extends TestCase
         $this->assertTrue(PrintServiceCatalog::isPreinstalled('analytics_hub'));
         $this->assertTrue(PrintServiceCatalog::isPreinstalled('inventory_hub'));
         $this->assertTrue(PrintServiceCatalog::isPreinstalled('production_hub'));
+        $this->assertTrue(PrintServiceCatalog::isPreinstalled('product_catalog'));
         $this->assertFalse(PrintServiceCatalog::isPreinstalled('web_builder'));
     }
 

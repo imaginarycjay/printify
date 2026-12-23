@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Exceptions\InsufficientStockException;
+use App\Models\CatalogProduct;
 use App\Models\InventoryItem;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -110,7 +111,89 @@ class CounterPosService
             $uploadedFile = ($rawItem['document_file'] ?? null) instanceof UploadedFile ? $rawItem['document_file'] : null;
             $existingPath = is_string($rawItem['existing_file_path'] ?? null) ? $rawItem['existing_file_path'] : null;
 
-            if ($serviceKey === 'thesis_binding') {
+            if ($serviceKey === 'custom_product' || isset($rawItem['catalog_product_id'])) {
+                $productId = (int) ($rawItem['catalog_product_id'] ?? 0);
+                /** @var CatalogProduct|null $product */
+                $product = CatalogProduct::where('print_shop_id', $shop->id)->readyForSale()->find($productId);
+                if (! $product instanceof CatalogProduct) {
+                    throw ValidationException::withMessages([
+                        "cart.{$index}" => 'Selected custom product is unavailable or requires setup.',
+                    ]);
+                }
+
+                $pricing = app(CatalogProductPricingService::class)->calculate($shop, $product, $rawItem);
+                $variant = $pricing['variant'];
+                $paperLabel = $pricing['width'] !== null && $pricing['height'] !== null
+                    ? "{$pricing['width']} x {$pricing['height']} {$product->unit_label}"
+                    : ($variant->unit_label ?: $product->unit_label);
+
+                $preparedPrintItems[] = [
+                    'service_key' => $product->template_key ?: 'custom_product',
+                    'catalog_product_id' => $product->id,
+                    'catalog_product_variant_id' => $variant->id,
+                    'binding_type' => 'none',
+                    'fulfillment_type' => OrderItem::FULFILLMENT_FULL_PACKAGE,
+                    'is_paper_received' => true,
+                    'estimated_spine_thickness_mm' => 0.0,
+                    'bw_pages_count' => 0,
+                    'color_pages_count' => 0,
+                    'total_pages_count' => 0,
+                    'specifications' => $pricing['specifications'],
+                    'cover_color' => null,
+                    'foil_color' => null,
+                    'paper_size' => $paperLabel,
+                    'copies_count' => $pricing['quantity'],
+                    'custom_fields_data' => $pricing['form_answers'],
+                    'selected_addons' => $pricing['selected_addons'],
+                    'uploaded_file' => $uploadedFile,
+                    'existing_file_path' => $existingPath,
+                    'document_original_name' => $rawItem['document_original_name'] ?? null,
+                    'preflight_metadata' => is_array($rawItem['preflight_metadata'] ?? null) ? $rawItem['preflight_metadata'] : null,
+                    'unit_price' => $pricing['unit_price'],
+                    'total_price' => $pricing['total_price'],
+                ];
+
+                $subtotalAmount += $pricing['total_price'];
+                $applicableRushFee = max($applicableRushFee, 100.00);
+            } elseif ($serviceKey === 'tarpaulin') {
+                $pricing = app(TarpaulinPricingService::class)->calculate($shop, $rawItem);
+
+                $preparedPrintItems[] = [
+                    'service_key' => 'tarpaulin',
+                    'catalog_product_id' => null,
+                    'catalog_product_variant_id' => null,
+                    'binding_type' => 'none',
+                    'fulfillment_type' => OrderItem::FULFILLMENT_FULL_PACKAGE,
+                    'is_paper_received' => true,
+                    'estimated_spine_thickness_mm' => 0.0,
+                    'bw_pages_count' => 0,
+                    'color_pages_count' => 0,
+                    'total_pages_count' => 0,
+                    'specifications' => $pricing['specifications'],
+                    'cover_color' => null,
+                    'foil_color' => null,
+                    'paper_size' => "{$pricing['width_ft']}ft x {$pricing['height_ft']}ft",
+                    'copies_count' => $pricing['copies_count'],
+                    'custom_fields_data' => [
+                        'service_key' => 'tarpaulin',
+                        'material' => $pricing['material_name'],
+                        'dimensions' => "{$pricing['width_ft']}ft x {$pricing['height_ft']}ft ({$pricing['billable_sqft']} sq.ft.)",
+                        'eyelets' => "{$pricing['eyelet_count_total']} pcs ({$pricing['eyelet_mode']})",
+                        'seaming' => $pricing['include_seaming'] ? 'Yes' : 'No',
+                        'dowels' => $pricing['dowel_type'] === 'none' ? 'None' : ucfirst($pricing['dowel_type']),
+                    ],
+                    'selected_addons' => null,
+                    'uploaded_file' => $uploadedFile,
+                    'existing_file_path' => $existingPath,
+                    'document_original_name' => $rawItem['document_original_name'] ?? null,
+                    'preflight_metadata' => is_array($rawItem['preflight_metadata'] ?? null) ? $rawItem['preflight_metadata'] : null,
+                    'unit_price' => $pricing['unit_price'],
+                    'total_price' => $pricing['total_price'],
+                ];
+
+                $subtotalAmount += $pricing['total_price'];
+                $applicableRushFee = max($applicableRushFee, $pricing['rush_fee']);
+            } elseif ($serviceKey === 'thesis_binding') {
                 $this->checkoutService->validateBindingLimits($shop, $rawItem);
                 $this->checkoutService->validateUploadFile($uploadedFile, false, "cart.{$index}.document_file");
                 $pricing = $this->checkoutService->calculateThesisItemPricing($shop, $rawItem);
@@ -307,6 +390,8 @@ class CounterPosService
                     OrderItem::create([
                         'order_id' => $order->id,
                         'service_key' => $itemData['service_key'],
+                        'catalog_product_id' => $itemData['catalog_product_id'] ?? null,
+                        'catalog_product_variant_id' => $itemData['catalog_product_variant_id'] ?? null,
                         'binding_type' => $itemData['binding_type'],
                         'fulfillment_type' => $itemData['fulfillment_type'],
                         'is_paper_received' => $itemData['is_paper_received'],
@@ -314,6 +399,7 @@ class CounterPosService
                         'bw_pages_count' => $itemData['bw_pages_count'],
                         'color_pages_count' => $itemData['color_pages_count'],
                         'total_pages_count' => $itemData['total_pages_count'],
+                        'specifications' => $itemData['specifications'] ?? null,
                         'cover_color' => $itemData['cover_color'],
                         'foil_color' => $itemData['foil_color'],
                         'paper_size' => $itemData['paper_size'],
