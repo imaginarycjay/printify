@@ -57,6 +57,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::livewire('setup', 'pages::owner.owner-wizard')->name('wizard');
         Route::livewire('analytics', 'pages::owner.analytics-hub')->name('analytics-hub');
         Route::livewire('inventory', 'pages::owner.inventory-hub')->name('inventory-hub');
+        Route::livewire('catalog', 'pages::owner.catalog.index')->name('catalog.index');
+        Route::livewire('catalog/{product}/edit', 'pages::owner.catalog.edit')->whereNumber('product')->name('catalog.edit');
+        Route::livewire('tarpaulin', 'pages::owner.tarpaulin-printing')->name('tarpaulin');
         Route::livewire('thesis-binding', 'pages::owner.thesis-binding')->name('thesis-binding');
         Route::livewire('document-printing', 'pages::owner.document-printing')->name('document-printing');
         Route::get('reports/{type}', [PlatformController::class, 'report'])
@@ -77,6 +80,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::livewire('shops/{shop}/order/thesis', 'pages::customer.thesis-order-wizard')->whereNumber('shop')->name('shop.order-thesis');
         Route::get('order/thesis-binding', fn () => redirect()->route('shops.index', ['service' => 'thesis_binding']))->name('order-thesis');
         Route::livewire('shops/{shop}/order/document', 'pages::customer.document-order-wizard')->whereNumber('shop')->name('shop.order-document');
+        Route::livewire('shops/{shop}/order/tarpaulin', 'pages::customer.tarpaulin-order-wizard')->whereNumber('shop')->name('shop.order-tarpaulin');
+        Route::livewire('shops/{shop}/products/{product}', 'pages::customer.custom-product-order-wizard')->whereNumber(['shop', 'product'])->name('shop.order-product');
         Route::get('order/document-printing', fn () => redirect()->route('shops.index', ['service' => 'document_printing']))->name('order-document');
     });
 

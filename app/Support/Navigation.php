@@ -329,6 +329,20 @@ class Navigation
                             'badge' => null,
                         ],
                         [
+                            'label' => 'Product Catalog',
+                            'href' => route('owner.catalog.index'),
+                            'icon' => 'squares-plus',
+                            'current' => in_array($routeName, ['owner.catalog.index', 'owner.catalog.edit'], true),
+                            'badge' => null,
+                        ],
+                        [
+                            'label' => 'Tarpaulin Printing',
+                            'href' => route('owner.tarpaulin'),
+                            'icon' => 'photo',
+                            'current' => $routeName === 'owner.tarpaulin',
+                            'badge' => null,
+                        ],
+                        [
                             'label' => 'Document Printing',
                             'href' => route('owner.document-printing'),
                             'icon' => 'document-text',
@@ -518,6 +532,17 @@ class Navigation
             return $override;
         }
 
+        if ($routeName === 'owner.catalog.edit') {
+            return [
+                'url' => route('owner.catalog.index'),
+                'label' => 'Product Catalog',
+                'breadcrumbs' => [
+                    ['label' => 'App Launcher', 'url' => route('owner.dashboard')],
+                    ['label' => 'Product Catalog', 'url' => route('owner.catalog.index')],
+                ],
+            ];
+        }
+
         if (in_array($routeName, [
             'owner.platform',
             'owner.orders',
@@ -526,6 +551,8 @@ class Navigation
             'owner.production-hub',
             'owner.analytics-hub',
             'owner.inventory-hub',
+            'owner.catalog.index',
+            'owner.tarpaulin',
             'owner.thesis-binding',
             'owner.document-printing',
         ], true)) {
@@ -599,6 +626,8 @@ class Navigation
             'customer.shop.checkout',
             'customer.shop.order-document',
             'customer.shop.order-thesis',
+            'customer.shop.order-tarpaulin',
+            'customer.shop.order-product',
         ], true)) {
             $shop = $context['shop'] ?? null;
             if ($shop instanceof PrintShop) {
