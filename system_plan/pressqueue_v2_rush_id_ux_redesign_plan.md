@@ -1,8 +1,8 @@
 # PressQueue v2 — Rush ID & Photo Printing UX Redesign Plan (`UX-1`–`UX-4`)
 
-> **Branch:** `feat/rush-id-photo-printing` (current HEAD: `408f0b9`)
+> **Branch:** `feat/rush-id-photo-printing` (merged into `main` at `ce734d9`)
 > **Date:** 2026-12-23
-> **Status:** Ready for user confirmation & execution (planned at end of Session 09; zero UX redesign code written yet)
+> **Status:** Completed & Verified (`UX-1`–`UX-4` implemented in `9b3bd51`, merged to `main` at `ce734d9`; see `system_plan/recap/2026-12-23_session_10_rush_id_ux_redesign_and_merge_recap.md`)
 > **Design Authority:** `DESIGN.md` (**Pressroom Slate & Cobalt**, `Operate` mode) + `.agent/skills/impeccable/reference/operate.md` + `.agent/skills/impeccable/reference/craft-floor.md` (read `craft-floor.md` immediately before editing any UI file!)
 > **New Third-Party Dependencies Required:** **None.** Zero changes to `composer.json` or `package.json`, and zero breaking database migrations.
 
