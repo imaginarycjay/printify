@@ -82,6 +82,9 @@ new class extends Component {
     public mixed $manuscript_file = null;
     public mixed $payment_proof_file = null;
 
+    /** @var array<string, mixed>|null */
+    public ?array $preflight_metadata = null;
+
     // Retail Add-ons Selection
     public array $selected_addon_ids = [];
 
@@ -92,6 +95,40 @@ new class extends Component {
     #[\Livewire\Attributes\Locked]
     public ?int $created_order_id = null;
     public ?string $created_order_number = null;
+
+    public function applyPdfPreflight(array $payload): void
+    {
+        $total = max(1, min(5000, (int) ($payload['detected_total_pages'] ?? ($this->bw_pages + $this->color_pages))));
+        $color = max(0, min($total, (int) ($payload['detected_color_pages'] ?? 0)));
+        $bw = max(0, $total - $color);
+        $ranges = trim((string) ($payload['detected_color_page_ranges'] ?? ''));
+        $detectedSize = in_array($payload['detected_paper_size'] ?? '', ['Letter', 'A4', 'Legal'], true)
+            ? (string) $payload['detected_paper_size']
+            : 'A4';
+
+        $this->bw_pages = $bw;
+        $this->color_pages = $color;
+        $this->preprinted_total_pages = $total;
+
+        $this->preflight_metadata = [
+            'detected_total_pages' => $total,
+            'detected_bw_pages' => $bw,
+            'detected_color_pages' => $color,
+            'detected_color_page_ranges' => $ranges,
+            'detected_paper_size' => $detectedSize,
+            'paper_size_mismatch' => strtolower($detectedSize) !== strtolower($this->paper_size),
+            'analyzed_at' => (string) ($payload['analyzed_at'] ?? now()->toIso8601String()),
+        ];
+    }
+
+    public function matchPreflightPaperSize(): void
+    {
+        $detected = $this->preflight_metadata['detected_paper_size'] ?? null;
+        if (in_array($detected, ['Letter', 'A4', 'Legal'], true)) {
+            $this->paper_size = $detected;
+            $this->preflight_metadata['paper_size_mismatch'] = false;
+        }
+    }
 
     public function mount(int $shop): void
     {
@@ -313,19 +350,35 @@ new class extends Component {
         $isCoverOnly = ($this->fulfillment_type === 'cover_only');
         $totalPages = $isCoverOnly ? $this->preprinted_total_pages : ($this->bw_pages + $this->color_pages);
 
-        DB::transaction(function () use ($user, $shop, $pricing, $isCoverOnly, $totalPages, $normalizedRef) {
+        $telemetry = app(\App\Services\StorageTelemetryService::class);
+        $incomingBytes = 0;
+        if ($this->manuscript_file instanceof \Illuminate\Http\UploadedFile) {
+            $incomingBytes += $telemetry->resolveFileSizeBytes(null, $this->manuscript_file);
+        }
+        if ($this->payment_proof_file instanceof \Illuminate\Http\UploadedFile) {
+            $incomingBytes += $telemetry->resolveFileSizeBytes(null, $this->payment_proof_file);
+        }
+        if ($incomingBytes > 0) {
+            $telemetry->assertShopHasStorageCapacity($shop, $incomingBytes, 'manuscript_file');
+        }
+
+        DB::transaction(function () use ($user, $shop, $pricing, $isCoverOnly, $totalPages, $normalizedRef, $telemetry) {
             // Store manuscript PDF
             $manuscriptPath = null;
             $manuscriptName = null;
+            $manuscriptSizeBytes = null;
             if ($this->manuscript_file) {
                 $manuscriptPath = $this->manuscript_file->store('orders/manuscripts', 'local');
                 $manuscriptName = $this->manuscript_file->getClientOriginalName();
+                $manuscriptSizeBytes = $telemetry->resolveFileSizeBytes($manuscriptPath, $this->manuscript_file instanceof \Illuminate\Http\UploadedFile ? $this->manuscript_file : null);
             }
 
             // Store payment proof screenshot
             $paymentProofPath = null;
+            $proofSizeBytes = null;
             if ($this->payment_proof_file) {
                 $paymentProofPath = $this->payment_proof_file->store('orders/payments', 'local');
+                $proofSizeBytes = $telemetry->resolveFileSizeBytes($paymentProofPath, $this->payment_proof_file instanceof \Illuminate\Http\UploadedFile ? $this->payment_proof_file : null);
             }
 
             $order = Order::create([
@@ -368,6 +421,8 @@ new class extends Component {
                 'selected_addons' => $pricing['selected_addons_details'],
                 'document_file_path' => $manuscriptPath,
                 'document_original_name' => $manuscriptName,
+                'document_file_size_bytes' => $manuscriptSizeBytes,
+                'preflight_metadata' => $this->preflight_metadata,
                 'unit_price' => $pricing['unit_price'],
                 'total_price' => $pricing['subtotal'] + $pricing['addons_total'],
             ]);
@@ -381,6 +436,7 @@ new class extends Component {
                 'amount' => $pricing['grand_total'],
                 'reference_no' => $normalizedRef,
                 'proof_path' => $paymentProofPath,
+                'proof_file_size_bytes' => $proofSizeBytes,
                 'status' => Payment::STATUS_PENDING,
                 'submitted_at' => now(),
             ]);
@@ -755,17 +811,46 @@ new class extends Component {
                                 <span class="text-[10px] text-slate-500 dark:text-slate-400">PDF only, up to 50MB</span>
                             </label>
 
-                            <div class="p-5 rounded-2xl bg-slate-50 dark:bg-slate-950 border-2 border-dashed border-slate-300 dark:border-slate-800 hover:border-blue-500/60 transition-colors text-center space-y-2">
+                            <div x-data="{ scanning: false }" class="p-5 rounded-2xl bg-slate-50 dark:bg-slate-950 border-2 border-dashed border-slate-300 dark:border-slate-800 hover:border-blue-500/60 transition-colors text-center space-y-2">
                                 <flux:icon name="arrow-up-tray" class="size-8 mx-auto text-blue-600 dark:text-blue-400" />
                                 <div class="text-xs text-slate-700 dark:text-slate-300 font-bold">
                                     @if ($manuscript_file)
                                         <span class="text-emerald-700 dark:text-emerald-400 font-bold">{{ $manuscript_file->getClientOriginalName() }}</span>
                                     @else
-                                        <span>Click to browse or drag &amp; drop your thesis PDF</span>
+                                        <span>Click to browse or drag &amp; drop your thesis PDF (auto-scans B&amp;W vs. Color pages)</span>
                                     @endif
                                 </div>
-                                <input wire:model="manuscript_file" type="file" accept=".pdf" class="text-xs text-slate-500 dark:text-slate-400 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-slate-200 dark:file:bg-slate-800 file:text-slate-800 dark:file:text-blue-400 hover:file:bg-slate-300 dark:hover:file:bg-slate-700 cursor-pointer" />
+                                <input
+                                    wire:model="manuscript_file"
+                                    type="file"
+                                    accept=".pdf"
+                                    x-on:change="
+                                        const file = $event.target.files?.[0];
+                                        if (file && window.analyzePressQueuePdf) {
+                                            scanning = true;
+                                            window.analyzePressQueuePdf(file, $wire.paper_size)
+                                                .then((res) => { if (res) { $wire.applyPdfPreflight(res); } })
+                                                .finally(() => { scanning = false; });
+                                        }
+                                    "
+                                    class="text-xs text-slate-500 dark:text-slate-400 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-slate-200 dark:file:bg-slate-800 file:text-slate-800 dark:file:text-blue-400 hover:file:bg-slate-300 dark:hover:file:bg-slate-700 cursor-pointer"
+                                />
+                                <p x-show="scanning" x-cloak class="text-xs font-semibold text-blue-700 dark:text-blue-400">
+                                    Analyzing manuscript pages and color coverage...
+                                </p>
                             </div>
+                            @if ($preflight_metadata)
+                                <div class="rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2 dark:border-blue-800 dark:bg-blue-950/35">
+                                    <span class="font-semibold text-blue-900 dark:text-blue-200 tabular-nums">
+                                        Smart Preflight: {{ $preflight_metadata['detected_total_pages'] }} pages ({{ $preflight_metadata['detected_bw_pages'] }} B&amp;W / {{ $preflight_metadata['detected_color_pages'] }} Color) &bull; {{ $preflight_metadata['detected_paper_size'] }}
+                                    </span>
+                                    @if (! empty($preflight_metadata['paper_size_mismatch']))
+                                        <button type="button" wire:click="matchPreflightPaperSize" class="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-700 cursor-pointer">
+                                            Match {{ $preflight_metadata['detected_paper_size'] }}
+                                        </button>
+                                    @endif
+                                </div>
+                            @endif
                             @error('manuscript_file') <span class="text-red-600 dark:text-red-400 text-[10px] font-bold">{{ $message }}</span> @enderror
                         </div>
                     </div>

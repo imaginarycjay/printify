@@ -83,6 +83,9 @@ new #[Title('Multi-Item Cart & Checkout')] class extends Component {
 
     public mixed $draft_document_file = null;
 
+    /** @var array<string, mixed>|null */
+    public ?array $draft_preflight_metadata = null;
+
     /** @var array<int, array<string, mixed>> */
     public array $cart_items = [];
 
@@ -165,6 +168,63 @@ new #[Title('Multi-Item Cart & Checkout')] class extends Component {
         }
     }
 
+    public function applyPdfPreflight(array $payload): void
+    {
+        $total = max(1, min(5000, (int) ($payload['detected_total_pages'] ?? 1)));
+        $color = max(0, min($total, (int) ($payload['detected_color_pages'] ?? 0)));
+        $bw = max(0, $total - $color);
+        $ranges = trim((string) ($payload['detected_color_page_ranges'] ?? ''));
+        $detectedSize = in_array($payload['detected_paper_size'] ?? '', ['Letter', 'A4', 'Legal'], true)
+            ? (string) $payload['detected_paper_size']
+            : 'A4';
+
+        if ($this->draft_service_key === 'thesis_binding') {
+            $this->thesis_bw_pages = $bw;
+            $this->thesis_color_pages = $color;
+            $this->thesis_preprinted_total_pages = $total;
+            $selectedSize = $this->thesis_paper_size;
+        } else {
+            $this->doc_total_pages = $total;
+            if ($color === 0) {
+                $this->doc_color_mode = 'bw';
+                $this->doc_custom_color_pages = '';
+            } elseif ($bw === 0) {
+                $this->doc_color_mode = 'color';
+                $this->doc_custom_color_pages = '';
+            } else {
+                $this->doc_color_mode = 'mixed';
+                $this->doc_custom_color_pages = $ranges;
+            }
+            $selectedSize = $this->doc_paper_size;
+        }
+
+        $this->draft_preflight_metadata = [
+            'detected_total_pages' => $total,
+            'detected_bw_pages' => $bw,
+            'detected_color_pages' => $color,
+            'detected_color_page_ranges' => $ranges,
+            'detected_paper_size' => $detectedSize,
+            'paper_size_mismatch' => strtolower($detectedSize) !== strtolower($selectedSize),
+            'analyzed_at' => (string) ($payload['analyzed_at'] ?? now()->toIso8601String()),
+        ];
+    }
+
+    public function matchPreflightPaperSize(): void
+    {
+        $detected = $this->draft_preflight_metadata['detected_paper_size'] ?? null;
+        if (! in_array($detected, ['Letter', 'A4', 'Legal'], true)) {
+            return;
+        }
+
+        if ($this->draft_service_key === 'thesis_binding') {
+            $this->thesis_paper_size = $detected;
+        } else {
+            $this->doc_paper_size = $detected;
+        }
+
+        $this->draft_preflight_metadata['paper_size_mismatch'] = false;
+    }
+
     public function addItemToCart(): void
     {
         $this->resetValidation();
@@ -227,6 +287,7 @@ new #[Title('Multi-Item Cart & Checkout')] class extends Component {
                 'custom_fields_data' => $this->thesis_custom_fields_data,
                 'existing_file_path' => $stagedPath,
                 'document_original_name' => $originalName,
+                'preflight_metadata' => $this->draft_preflight_metadata,
             ];
 
             $checkoutService->validateBindingLimits($shop, $payload);
@@ -259,6 +320,7 @@ new #[Title('Multi-Item Cart & Checkout')] class extends Component {
                 'copies_count' => $this->doc_copies_count,
                 'existing_file_path' => $stagedPath,
                 'document_original_name' => $originalName,
+                'preflight_metadata' => $this->draft_preflight_metadata,
             ];
 
             $pricing = $checkoutService->calculateDocumentItemPricing($shop, $payload);
@@ -271,6 +333,7 @@ new #[Title('Multi-Item Cart & Checkout')] class extends Component {
 
         $this->cart_items[] = $payload;
         $this->draft_document_file = null;
+        $this->draft_preflight_metadata = null;
         $this->thesis_selected_addon_ids = [];
     }
 
@@ -662,12 +725,41 @@ new #[Title('Multi-Item Cart & Checkout')] class extends Component {
                         @endif
 
                         <!-- Shared File Upload -->
-                        <div class="pt-3 border-t border-slate-200 dark:border-slate-800">
-                            <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        <div x-data="{ scanning: false }" class="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                            <label class="block text-xs font-bold text-slate-700 dark:text-slate-300">
                                 Attach Document / Manuscript PDF
-                                <span class="text-slate-500 dark:text-slate-400 font-normal">(PDF/DOCX, up to {{ $max_upload_mb }} MB)</span>
+                                <span class="text-slate-500 dark:text-slate-400 font-normal">(PDF auto-preflights pages &amp; color split, up to {{ $max_upload_mb }} MB)</span>
                             </label>
-                            <input type="file" wire:model="draft_document_file" class="block w-full text-xs text-slate-600 dark:text-slate-400 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:bg-slate-200 dark:file:bg-slate-800 file:text-slate-800 dark:file:text-slate-200 file:font-bold cursor-pointer" />
+                            <input
+                                type="file"
+                                wire:model="draft_document_file"
+                                x-on:change="
+                                    const file = $event.target.files?.[0];
+                                    if (file && window.analyzePressQueuePdf) {
+                                        scanning = true;
+                                        const selectedSize = $wire.draft_service_key === 'thesis_binding' ? $wire.thesis_paper_size : $wire.doc_paper_size;
+                                        window.analyzePressQueuePdf(file, selectedSize)
+                                            .then((res) => { if (res) { $wire.applyPdfPreflight(res); } })
+                                            .finally(() => { scanning = false; });
+                                    }
+                                "
+                                class="block w-full text-xs text-slate-600 dark:text-slate-400 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:bg-slate-200 dark:file:bg-slate-800 file:text-slate-800 dark:file:text-slate-200 file:font-bold cursor-pointer"
+                            />
+                            <p x-show="scanning" x-cloak class="text-xs font-semibold text-blue-700 dark:text-blue-400">
+                                Scanning PDF page count, paper size, and color pages...
+                            </p>
+                            @if ($draft_preflight_metadata)
+                                <div class="rounded-xl border border-blue-200 bg-blue-50/70 px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2 dark:border-blue-800 dark:bg-blue-950/35">
+                                    <span class="font-semibold text-blue-900 dark:text-blue-200 tabular-nums">
+                                        Preflight: {{ $draft_preflight_metadata['detected_total_pages'] }} pages ({{ $draft_preflight_metadata['detected_bw_pages'] }} B&amp;W / {{ $draft_preflight_metadata['detected_color_pages'] }} Color) &bull; {{ $draft_preflight_metadata['detected_paper_size'] }}
+                                    </span>
+                                    @if (! empty($draft_preflight_metadata['paper_size_mismatch']))
+                                        <button type="button" wire:click="matchPreflightPaperSize" class="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-700 cursor-pointer">
+                                            Match {{ $draft_preflight_metadata['detected_paper_size'] }}
+                                        </button>
+                                    @endif
+                                </div>
+                            @endif
                             @error('draft_document_file') <p class="text-xs text-red-600 dark:text-red-400 mt-1 font-semibold">{{ $message }}</p> @enderror
                         </div>
 

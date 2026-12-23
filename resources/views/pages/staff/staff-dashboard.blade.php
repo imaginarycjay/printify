@@ -6,9 +6,11 @@ use App\Models\OrderItem;
 use App\Models\Payment;
 use App\Models\Printer;
 use App\Models\PrintShop;
+use App\Models\PrintSpoolJob;
 use App\Models\SpecRevision;
 use App\Models\StockMovement;
 use App\Models\User;
+use App\Services\DirectPrintBridgeService;
 use App\Services\InventoryDeductionService;
 use App\Services\PaymentService;
 use App\Services\ProductionQueueService;
@@ -18,18 +20,33 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 
 new #[Title('Production Operations Hub')] class extends Component {
     public function rendering(mixed $view): void
     {
-        $view->layout('layouts.blank');
+        $view->layout('layouts.app');
     }
 
+    #[Url(as: 'search', except: '')]
     public string $searchQuery = '';
+    public string $claimLookupCode = '';
     public string $selectedService = 'all'; // all, thesis_binding, document_printing
-    public string $selectedFilter = 'all'; // all, rush_only, cover_only, full_package, hardbound, softbound, ring_bind, folder, staple, loose
+    public string $selectedFilter = 'all'; // all, rush_only, my_jobs, needs_prepress, pending_revision, cover_only, full_package, hardbound, softbound, ring_bind, folder, staple, loose
     public string $selectedView = 'kanban'; // kanban, list
+    public ?int $selectedPrinterId = null;
+    public bool $autoRefresh = false;
+
+    public function filterByPrinter(?int $printerId): void
+    {
+        $this->selectedPrinterId = $this->selectedPrinterId === $printerId ? null : $printerId;
+    }
+
+    public function toggleAutoRefresh(): void
+    {
+        $this->autoRefresh = ! $this->autoRefresh;
+    }
 
     // Job Ticket Modal
     public bool $showJobTicketModal = false;
@@ -118,8 +135,24 @@ new #[Title('Production Operations Hub')] class extends Component {
             });
         }
 
+        if ($this->selectedPrinterId !== null) {
+            $query->whereHas('items', fn ($iq) => $iq->where('printer_id', $this->selectedPrinterId));
+        }
+
         if ($this->selectedFilter === 'rush_only') {
             $query->where('is_rush', true);
+        } elseif ($this->selectedFilter === 'my_jobs') {
+            $userId = auth()->id();
+            $query->where(function ($q) use ($userId): void {
+                $q->where('assigned_staff_id', $userId)
+                    ->orWhereHas('items', fn ($iq) => $iq->where('assigned_staff_id', $userId));
+            });
+        } elseif ($this->selectedFilter === 'needs_prepress') {
+            $query->whereHas('items', fn ($iq) => $iq
+                ->where('prepress_status', '!=', OrderItem::PREPRESS_APPROVED)
+                ->orWhere('production_stage', OrderItem::STAGE_ON_HOLD));
+        } elseif ($this->selectedFilter === 'pending_revision') {
+            $query->whereHas('items.specRevisions', fn ($rq) => $rq->where('status', SpecRevision::STATUS_PENDING));
         } elseif ($this->selectedFilter === 'cover_only') {
             $query->whereHas('items', fn ($q) => $q->where('fulfillment_type', 'cover_only'));
         } elseif ($this->selectedFilter === 'full_package') {
@@ -143,6 +176,8 @@ new #[Title('Production Operations Hub')] class extends Component {
             $query->where(function ($q) use ($search) {
                 $q->where('order_number', 'like', $search)
                     ->orWhere('tracking_code', 'like', $search)
+                    ->orWhere('walk_in_customer_name', 'like', $search)
+                    ->orWhere('walk_in_customer_contact', 'like', $search)
                     ->orWhereHas('customer', fn ($c) => $c->where('name', 'like', $search)->orWhere('email', 'like', $search))
                     ->orWhereHas('items', fn ($i) => $i->where('custom_fields_data', 'like', $search));
             });
@@ -269,7 +304,7 @@ new #[Title('Production Operations Hub')] class extends Component {
         }
 
         $this->selectedOrderId = $orderId;
-        $this->assignedMachine = $order->assigned_machine ?? 'Canon Laser ImageRUNNER Pro 1';
+        $this->assignedMachine = $order->assigned_machine ?? ($this->shopPrinters->first()?->name ?? 'Shop Standard Workstation');
         $this->staffNotes = $order->staff_notes ?? '';
         $this->showJobTicketModal = true;
     }
@@ -553,6 +588,61 @@ new #[Title('Production Operations Hub')] class extends Component {
         Flux::toast(text: 'Item shifted to Full Package (Shop Paper) with recalculated total and locked BOM stock.', heading: 'Shifted to Shop Paper', variant: 'success');
     }
 
+    public function lookupClaimCode(): void
+    {
+        $shop = $this->shop;
+        $code = strtoupper(trim($this->claimLookupCode));
+        if (! $shop || $code === '') {
+            return;
+        }
+
+        $order = Order::query()
+            ->where('print_shop_id', $shop->id)
+            ->where(function ($q) use ($code): void {
+                $q->whereRaw('UPPER(tracking_code) = ?', [$code])
+                    ->orWhereRaw('UPPER(order_number) = ?', [$code]);
+            })
+            ->first();
+
+        if (! $order instanceof Order) {
+            Flux::toast(text: "No order found for claim code {$code} in this shop.", heading: 'Claim Code Not Found', variant: 'warning');
+
+            return;
+        }
+
+        $this->claimLookupCode = '';
+        $this->viewJobTicket($order->id);
+    }
+
+    public function dispatchDirectPrint(int $itemId): void
+    {
+        $user = auth()->user();
+        $item = $this->findShopOrderItem($itemId);
+        if (! $user || ! $item) {
+            return;
+        }
+
+        $item->loadMissing('printer');
+        $printer = $item->printer;
+        if (! $printer instanceof Printer) {
+            Flux::toast(text: 'Assign a bridge-enabled printer to this item before silent dispatch.', heading: 'No Printer Assigned', variant: 'warning');
+
+            return;
+        }
+
+        try {
+            $job = app(DirectPrintBridgeService::class)->dispatchSpoolJob($item, $printer, $user);
+            Flux::toast(
+                text: "Spool Job #{$job->id} queued for {$printer->name} ({$item->copies_count} copies, {$item->paper_size}).",
+                heading: 'Direct Hardware Print Queued',
+                variant: 'success'
+            );
+        } catch (ValidationException $e) {
+            $firstMessage = collect($e->errors())->flatten()->first() ?? 'Could not dispatch to print bridge.';
+            Flux::toast(text: (string) $firstMessage, heading: 'Print Bridge Notice', variant: 'warning');
+        }
+    }
+
     public function startItemPrinting(int $itemId): void
     {
         $user = auth()->user();
@@ -710,26 +800,38 @@ new #[Title('Production Operations Hub')] class extends Component {
     }
 }; ?>
 
-<div class="min-h-screen w-full pq-page flex flex-col justify-between relative">
+<div class="min-h-screen w-full pq-page flex flex-col justify-between relative" @if ($autoRefresh) wire:poll.30s @endif>
     @php
         $user = auth()->user();
         $shop = $this->shop;
         $allOrders = $this->orders;
+        $printers = $this->shopPrinters;
         $totalActive = $allOrders->whereNotIn('order_status', [Order::STATUS_COMPLETED, Order::STATUS_CANCELLED])->count();
         $rushCount = $allOrders->where('is_rush', true)->whereNotIn('order_status', [Order::STATUS_COMPLETED])->count();
         $pendingPaper = $allOrders->filter(fn ($o) => $o->isPaperIntakePending())->count();
-        $readyPickup = $allOrders->where('order_status', Order::STATUS_READY_FOR_PICKUP)->count();
+        $readyPickup = $allOrders->whereIn('order_status', [Order::STATUS_READY_FOR_PICKUP, Order::STATUS_PARTIALLY_READY])->count();
+        $workloadLabel = $shop ? $shop->workloadStatus() : null;
     @endphp
 
     <!-- Top Navigation Header -->
     <x-workspace-header
         title="Production Operations Hub"
         :subtitle="($shop ? $shop->name : 'PressQueue').' · Digital Job Queue, Machine Scheduling & BOM Consumption'"
+        :badge="$workloadLabel"
         icon="queue-list"
         :back-url="$user?->isOwner() ? route('owner.dashboard') : null"
         back-label="App Launcher"
         :full-width="true"
     >
+        <button
+            type="button"
+            wire:click="toggleAutoRefresh"
+            class="px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors flex items-center gap-1.5 shadow-sm cursor-pointer {{ $autoRefresh ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-blue-500' }}"
+            title="Toggle automatic 30-second queue refresh"
+        >
+            <span class="size-2 rounded-full {{ $autoRefresh ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400' }}"></span>
+            <span class="hidden md:inline">{{ $autoRefresh ? 'Auto-Sync On' : 'Auto-Sync' }}</span>
+        </button>
         <button
             wire:click="openSpoilageModal"
             class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-white dark:bg-slate-950 hover:bg-red-50 dark:hover:bg-red-500/10 text-slate-700 dark:text-slate-300 hover:text-red-700 dark:hover:text-red-400 border border-slate-300 dark:border-slate-800 hover:border-red-300 dark:hover:border-red-500/30 transition-colors flex items-center gap-1.5 shadow-sm cursor-pointer"
@@ -790,6 +892,52 @@ new #[Title('Production Operations Hub')] class extends Component {
             </div>
         </div>
 
+        <!-- Live Printer Fleet & Bridge Strip -->
+        @if ($printers->isNotEmpty())
+            <div class="pq-card px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mr-1">Printer Fleet:</span>
+                    <button
+                        type="button"
+                        wire:click="filterByPrinter(null)"
+                        class="inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer {{ $selectedPrinterId === null ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-500 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300' }}"
+                    >
+                        <span>All Printers</span>
+                    </button>
+                    @foreach ($printers as $fleetPrinter)
+                        @php
+                            $isSelectedPrinter = $selectedPrinterId === $fleetPrinter->id;
+                            $dotClass = match ($fleetPrinter->status) {
+                                Printer::STATUS_ONLINE => 'bg-emerald-500',
+                                Printer::STATUS_MAINTENANCE => 'bg-amber-500',
+                                default => 'bg-rose-500',
+                            };
+                        @endphp
+                        <button
+                            type="button"
+                            wire:key="fleet-printer-{{ $fleetPrinter->id }}"
+                            wire:click="filterByPrinter({{ $fleetPrinter->id }})"
+                            class="inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer {{ $isSelectedPrinter ? 'border-blue-600 bg-blue-50 text-blue-800 dark:border-blue-500 dark:bg-blue-950/60 dark:text-blue-200' : 'border-slate-200 bg-white text-slate-700 hover:border-blue-500 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300' }}"
+                        >
+                            <span class="size-2 rounded-full {{ $dotClass }}"></span>
+                            <span>{{ $fleetPrinter->name }}</span>
+                            <span class="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-mono text-slate-600 dark:bg-slate-800 dark:text-slate-300 tabular-nums">
+                                {{ $fleetPrinter->activeJobsCount() }}
+                            </span>
+                            @if ($fleetPrinter->isBridgeMode())
+                                <span class="rounded-md px-1.5 py-0.5 text-[9px] font-bold {{ $fleetPrinter->isBridgeOnline() ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300' }}">
+                                    {{ $fleetPrinter->isBridgeOnline() ? 'Bridge Online' : 'Bridge Offline' }}
+                                </span>
+                            @endif
+                        </button>
+                    @endforeach
+                </div>
+                <span class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                    {{ $printers->where('status', Printer::STATUS_ONLINE)->count() }}/{{ $printers->count() }} online
+                </span>
+            </div>
+        @endif
+
         <!-- Search, Filters & View Controls Bar -->
         <div class="pq-card p-3.5 flex flex-col gap-3.5">
             <!-- Top Row: Service Category Tabs & View Switcher -->
@@ -836,24 +984,40 @@ new #[Title('Production Operations Hub')] class extends Component {
                 </div>
             </div>
 
-            <!-- Bottom Row: Search & Sub-filters -->
-            <div class="flex flex-col md:flex-row items-center justify-between gap-3">
-                <div class="relative w-full md:w-80">
-                    <flux:icon name="magnifying-glass" class="size-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input 
-                        wire:model.live.debounce.200ms="searchQuery" 
-                        type="text" 
-                        placeholder="Search Order #, Customer Name, Title..."
-                        class="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 focus:border-blue-600 dark:focus:border-blue-400 rounded-xl pl-10 pr-4 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 outline-none transition-colors"
-                    />
+            <!-- Bottom Row: Search, Claim Lookup & Sub-filters -->
+            <div class="flex flex-col gap-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2 w-full">
+                    <div class="relative w-full sm:w-72">
+                        <flux:icon name="magnifying-glass" class="size-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                            wire:model.live.debounce.200ms="searchQuery"
+                            type="text"
+                            placeholder="Search Order #, Customer Name, Title..."
+                            class="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 focus:border-blue-600 dark:focus:border-blue-400 rounded-xl pl-10 pr-4 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 outline-none transition-colors"
+                        />
+                    </div>
+                    <form wire:submit="lookupClaimCode" class="flex items-center gap-1.5 w-full sm:w-auto">
+                        <input
+                            wire:model="claimLookupCode"
+                            type="text"
+                            placeholder="Scan/Enter Claim Code..."
+                            class="w-full sm:w-48 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 focus:border-blue-600 rounded-xl px-3 py-1.5 text-xs font-mono text-slate-900 dark:text-white placeholder-slate-400 outline-none"
+                        />
+                        <button type="submit" class="px-3 py-1.5 rounded-xl bg-slate-900 dark:bg-blue-600 text-white text-xs font-bold hover:bg-slate-800 dark:hover:bg-blue-500 cursor-pointer shrink-0">
+                            Claim Lookup
+                        </button>
+                    </form>
                 </div>
 
-                <div class="flex items-center gap-1.5 overflow-x-auto w-full md:w-auto pb-1 md:pb-0">
+                <div class="flex flex-wrap items-center gap-1.5 w-full">
                     @php
                         if ($selectedService === 'document_printing') {
                             $filters = [
                                 'all' => 'All Docs',
                                 'rush_only' => 'Rush Only',
+                                'my_jobs' => 'My Jobs',
+                                'needs_prepress' => 'Prepress / Hold',
+                                'pending_revision' => 'Revisions',
                                 'ring_bind' => 'Ring Bound',
                                 'folder' => 'Folders',
                                 'staple' => 'Stapled',
@@ -863,6 +1027,9 @@ new #[Title('Production Operations Hub')] class extends Component {
                             $filters = [
                                 'all' => 'All Thesis',
                                 'rush_only' => 'Rush Only',
+                                'my_jobs' => 'My Jobs',
+                                'needs_prepress' => 'Prepress / Hold',
+                                'pending_revision' => 'Revisions',
                                 'cover_only' => 'Cover Only',
                                 'full_package' => 'Full Package',
                                 'hardbound' => 'Hardbound',
@@ -872,6 +1039,9 @@ new #[Title('Production Operations Hub')] class extends Component {
                             $filters = [
                                 'all' => 'All Jobs',
                                 'rush_only' => 'Rush Only',
+                                'my_jobs' => 'My Jobs',
+                                'needs_prepress' => 'Prepress / Hold',
+                                'pending_revision' => 'Revisions',
                                 'cover_only' => 'Cover Only',
                                 'full_package' => 'Full Package',
                                 'hardbound' => 'Hardbound',
@@ -951,7 +1121,7 @@ new #[Title('Production Operations Hub')] class extends Component {
                         });
                     @endphp
 
-                    <div class="pq-card flex flex-col overflow-hidden">
+                    <div wire:key="stage-col-{{ $stageKey }}" class="pq-card flex flex-col overflow-hidden">
                         <!-- Column Header -->
                         <div class="p-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 {{ $stageMeta['headerBg'] }}">
                             <div class="flex items-center gap-2 min-w-0">
@@ -969,9 +1139,14 @@ new #[Title('Production Operations Hub')] class extends Component {
                                     $item = $order->items->first();
                                     $isCoverOnly = $item?->isCoverOnly() ?? false;
                                     $isPendingPaper = $order->isPaperIntakePending();
+                                    $extraItemsCount = max(0, $order->items->count() - 1);
+                                    $hasPendingRevision = $order->items->contains(fn ($it) => $it->specRevisions->where('status', SpecRevision::STATUS_PENDING)->isNotEmpty());
+                                    $hasPrepressHold = $order->items->contains(fn ($it) => $it->prepress_status === OrderItem::PREPRESS_REJECTED || ($it->production_stage ?? OrderItem::STAGE_QUEUE) === OrderItem::STAGE_ON_HOLD);
+                                    $hasAgingPickup = $order->items->contains(fn ($it) => $it->isUnclaimedAging(3));
+                                    $shelfBins = $order->items->pluck('shelf_bin_code')->filter()->unique()->values();
                                 @endphp
 
-                                <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border {{ $order->is_rush ? 'border-amber-400 dark:border-amber-500/60 shadow-sm ring-1 ring-amber-400/40 dark:ring-amber-500/30' : 'border-slate-200 dark:border-slate-800/90 hover:border-slate-300 dark:hover:border-slate-700' }} transition-colors space-y-3">
+                                <div wire:key="kanban-order-{{ $order->id }}" class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border {{ $order->is_rush ? 'border-amber-400 dark:border-amber-500/60 shadow-sm ring-1 ring-amber-400/40 dark:ring-amber-500/30' : 'border-slate-200 dark:border-slate-800/90 hover:border-slate-300 dark:hover:border-slate-700' }} transition-colors space-y-3">
                                     
                                     <!-- Card Top Row: Order Number, File Link & Payment / Rush -->
                                     <div class="flex items-center justify-between gap-1.5 flex-wrap">
@@ -1043,9 +1218,44 @@ new #[Title('Production Operations Hub')] class extends Component {
                                                 </span>
                                             @endif
                                         </div>
-                                        <p class="text-xs font-bold text-slate-900 dark:text-slate-100 mt-1.5 truncate">
-                                            {{ $order->customer->name ?? 'Customer' }}
-                                        </p>
+                                        <div class="flex items-center justify-between gap-1.5 mt-1.5">
+                                            <p class="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                                                {{ $order->displayCustomerName() }}
+                                            </p>
+                                            @if ($order->isWalkInPos())
+                                                <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/30 shrink-0">
+                                                    Walk-In POS
+                                                </span>
+                                            @endif
+                                        </div>
+
+                                        @if ($extraItemsCount > 0 || $item?->printer || $shelfBins->isNotEmpty() || $hasPendingRevision || $hasPrepressHold || $hasAgingPickup)
+                                            <div class="flex flex-wrap items-center gap-1 mt-1.5">
+                                                @if ($extraItemsCount > 0)
+                                                    <span class="px-1.5 py-0.5 rounded text-[9px] font-bold pq-badge-neutral tabular-nums">
+                                                        +{{ $extraItemsCount }} more {{ Str::plural('item', $extraItemsCount) }}
+                                                    </span>
+                                                @endif
+                                                @if ($item?->printer)
+                                                    <span class="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 inline-flex items-center gap-1 truncate max-w-[140px]">
+                                                        <flux:icon name="printer" class="size-2.5 shrink-0 text-blue-600 dark:text-blue-400" />
+                                                        <span class="truncate">{{ $item->printer->name }}</span>
+                                                    </span>
+                                                @endif
+                                                @foreach ($shelfBins as $binCode)
+                                                    <span class="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold pq-badge-success">{{ $binCode }}</span>
+                                                @endforeach
+                                                @if ($hasPendingRevision)
+                                                    <span class="px-1.5 py-0.5 rounded text-[9px] font-bold pq-badge-warning">Rev. Pending</span>
+                                                @endif
+                                                @if ($hasPrepressHold)
+                                                    <span class="px-1.5 py-0.5 rounded text-[9px] font-bold pq-badge-danger">Prepress Hold</span>
+                                                @endif
+                                                @if ($hasAgingPickup)
+                                                    <span class="px-1.5 py-0.5 rounded text-[9px] font-bold pq-badge-warning">Aging &gt;3d</span>
+                                                @endif
+                                            </div>
+                                        @endif
                                     </div>
 
                                     <!-- Physical Paper Intake Banner (For Thesis Cover-Only) -->
@@ -1194,37 +1404,57 @@ new #[Title('Production Operations Hub')] class extends Component {
                                 @php
                                     $item = $order->items->first();
                                     $isCoverOnly = $item?->isCoverOnly() ?? false;
+                                    $isListDoc = $order->service_key === 'document_printing' || ($item && $item->isDocumentPrinting());
+                                    $listExtraItems = max(0, $order->items->count() - 1);
                                 @endphp
-                                <tr class="hover:bg-slate-50 dark:hover:bg-slate-900 transition-colors">
+                                <tr wire:key="list-order-{{ $order->id }}" class="hover:bg-slate-50 dark:hover:bg-slate-900 transition-colors">
                                     <td class="p-4">
-                                        <div class="flex items-center gap-2">
+                                        <div class="flex items-center gap-2 flex-wrap">
                                             <span class="font-mono font-bold text-slate-900 dark:text-white text-xs">{{ $order->order_number }}</span>
                                             @if ($order->is_rush)
                                                 <span class="px-1.5 py-0.5 rounded text-[10px] font-bold pq-badge-warning">
                                                     RUSH
                                                 </span>
                                             @endif
+                                            @if ($order->isWalkInPos())
+                                                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/30">
+                                                    Walk-In POS
+                                                </span>
+                                            @endif
                                         </div>
                                         <span class="text-[10px] text-slate-500 dark:text-slate-400">{{ $order->created_at->format('M d, H:i') }}</span>
                                     </td>
                                     <td class="p-4">
-                                        <p class="font-bold text-slate-900 dark:text-white">{{ $order->customer->name ?? 'Customer' }}</p>
-                                        <p class="text-[10px] text-slate-500 dark:text-slate-400">{{ $order->customer->email ?? '' }}</p>
+                                        <p class="font-bold text-slate-900 dark:text-white">{{ $order->displayCustomerName() }}</p>
+                                        <p class="text-[10px] text-slate-500 dark:text-slate-400">{{ $order->isWalkInPos() ? ($order->walk_in_customer_contact ?: 'Counter Guest') : ($order->customer->email ?? '') }}</p>
                                     </td>
                                     <td class="p-4">
-                                        <div class="flex items-center gap-1.5">
-                                            <span class="px-2 py-0.5 rounded text-[10px] font-bold {{ $isCoverOnly ? 'bg-purple-50 text-purple-700 border border-purple-200 dark:bg-purple-500/15 dark:text-purple-300 dark:border-purple-500/30' : 'pq-badge-info' }}">
-                                                {{ $isCoverOnly ? 'Cover Only' : 'Full Package' }}
-                                            </span>
-                                            <span class="text-slate-600 dark:text-slate-400">({{ ucfirst($item?->binding_type ?? 'Hardbound') }})</span>
+                                        <div class="flex items-center gap-1.5 flex-wrap">
+                                            @if ($isListDoc)
+                                                <span class="px-2 py-0.5 rounded text-[10px] font-bold pq-badge-info">Doc Print</span>
+                                                <span class="text-slate-600 dark:text-slate-400">{{ $item?->paper_size ?? 'Letter' }} &middot; {{ $item?->getFinishingLabel() }}</span>
+                                            @else
+                                                <span class="px-2 py-0.5 rounded text-[10px] font-bold {{ $isCoverOnly ? 'bg-purple-50 text-purple-700 border border-purple-200 dark:bg-purple-500/15 dark:text-purple-300 dark:border-purple-500/30' : 'pq-badge-info' }}">
+                                                    {{ $isCoverOnly ? 'Cover Only' : 'Full Package' }}
+                                                </span>
+                                                <span class="text-slate-600 dark:text-slate-400">({{ ucfirst($item?->binding_type ?? 'Hardbound') }})</span>
+                                            @endif
+                                            @if ($listExtraItems > 0)
+                                                <span class="pq-badge-neutral text-[10px] tabular-nums">+{{ $listExtraItems }} more</span>
+                                            @endif
                                         </div>
                                     </td>
                                     <td class="p-4 tabular-nums">
-                                        <p class="font-bold text-slate-800 dark:text-slate-200">{{ $item?->total_pages_count ?? 0 }} pages</p>
-                                        <p class="text-[10px] text-blue-700 dark:text-blue-400 font-mono">Spine: ~{{ $item?->estimated_spine_thickness_mm ?? '15.0' }}mm</p>
+                                        @if ($isListDoc)
+                                            <p class="font-bold text-slate-800 dark:text-slate-200">{{ $item?->total_pages_count ?? 0 }} pages (x{{ $item?->copies_count ?? 1 }})</p>
+                                            <p class="text-[10px] text-sky-700 dark:text-blue-400 font-mono">{{ $item?->getPhysicalSheetsCount() }} sh ({{ $item?->isDuplex() ? 'Duplex' : 'Simplex' }})</p>
+                                        @else
+                                            <p class="font-bold text-slate-800 dark:text-slate-200">{{ $item?->total_pages_count ?? 0 }} pages</p>
+                                            <p class="text-[10px] text-blue-700 dark:text-blue-400 font-mono">Spine: ~{{ $item?->estimated_spine_thickness_mm ?? '15.0' }}mm</p>
+                                        @endif
                                     </td>
                                     <td class="p-4">
-                                        <span class="px-2.5 py-1 rounded-full text-[10px] font-bold {{ $order->statusBadgeColor() }} border">
+                                        <span class="inline-flex items-center whitespace-nowrap px-2.5 py-1 rounded-full text-[10px] font-bold {{ $order->statusBadgeColor() }} border">
                                             {{ $order->stageLabel() }}
                                         </span>
                                     </td>
@@ -1311,9 +1541,17 @@ new #[Title('Production Operations Hub')] class extends Component {
                                         <span>RUSH ORDER</span>
                                     </span>
                                 @endif
+                                @if ($ticketOrder->isWalkInPos())
+                                    <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/30">Walk-In POS</span>
+                                @endif
                             </div>
                             <p class="text-xs text-slate-600 dark:text-slate-400 tabular-nums">
-                                Customer: {{ $ticketOrder->customer->name }} ({{ $ticketOrder->customer->email }})
+                                Customer: {{ $ticketOrder->displayCustomerName() }}
+                                @if ($ticketOrder->isWalkInPos() && $ticketOrder->walk_in_customer_contact)
+                                    ({{ $ticketOrder->walk_in_customer_contact }})
+                                @elseif (! $ticketOrder->isWalkInPos() && $ticketOrder->customer?->email)
+                                    ({{ $ticketOrder->customer->email }})
+                                @endif
                                 &bull; Paid: ₱{{ number_format((float) $ticketOrder->amount_paid, 2) }}
                                 &bull; Balance: ₱{{ number_format(max(0.0, (float) $ticketOrder->total_amount - (float) $ticketOrder->amount_paid), 2) }}
                             </p>
@@ -1609,40 +1847,86 @@ new #[Title('Production Operations Hub')] class extends Component {
 
                     <!-- Customer Document Print Asset Box -->
                     @if ($ticketItem?->document_file_path)
-                        <div class="p-4 rounded-2xl bg-sky-50 dark:bg-blue-950/30 border border-sky-200 dark:border-blue-500/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                            <div class="flex items-center gap-3 min-w-0">
-                                <div class="size-11 rounded-xl pq-badge-info flex items-center justify-center shrink-0">
-                                    <flux:icon name="document-text" class="size-5" />
-                                </div>
-                                <div class="min-w-0">
-                                    <div class="flex items-center gap-2 flex-wrap">
-                                        <p class="font-bold text-slate-900 dark:text-white text-xs truncate max-w-[280px] sm:max-w-md select-all">{{ $ticketItem->document_original_name ?? 'Document.pdf' }}</p>
-                                        <span class="px-2 py-0.5 rounded text-[10px] font-bold pq-badge-info shrink-0">
-                                            Inline Browser Print Dispatch
-                                        </span>
+                        @php
+                            $latestSpoolJob = $ticketItem->spoolJobs()->first();
+                            $preflight = is_array($ticketItem->preflight_metadata) ? $ticketItem->preflight_metadata : null;
+                            $assignedBridge = $ticketItem->printer instanceof Printer && $ticketItem->printer->isBridgeMode();
+                        @endphp
+                        <div class="p-4 rounded-2xl bg-sky-50 dark:bg-blue-950/30 border border-sky-200 dark:border-blue-500/40 space-y-3">
+                            <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                                <div class="flex items-center gap-3 min-w-0">
+                                    <div class="size-11 rounded-xl pq-badge-info flex items-center justify-center shrink-0">
+                                        <flux:icon name="document-text" class="size-5" />
                                     </div>
-                                    <p class="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">Dispatched directly inside locked inline viewer without loose file copies.</p>
+                                    <div class="min-w-0">
+                                        <div class="flex items-center gap-2 flex-wrap">
+                                            <p class="font-bold text-slate-900 dark:text-white text-xs truncate max-w-[280px] sm:max-w-md select-all">{{ $ticketItem->document_original_name ?? 'Document.pdf' }}</p>
+                                            <span class="px-2 py-0.5 rounded text-[10px] font-bold pq-badge-info shrink-0">
+                                                {{ $assignedBridge ? 'Local Print Bridge Ready' : 'Inline Browser Print Dispatch' }}
+                                            </span>
+                                            @if ($latestSpoolJob instanceof PrintSpoolJob)
+                                                <span class="px-2 py-0.5 rounded text-[10px] font-bold {{ $latestSpoolJob->status === PrintSpoolJob::STATUS_COMPLETED ? 'pq-badge-success' : ($latestSpoolJob->status === PrintSpoolJob::STATUS_FAILED ? 'pq-badge-danger' : 'pq-badge-warning') }}">
+                                                    {{ $latestSpoolJob->statusLabel() }}
+                                                </span>
+                                            @endif
+                                        </div>
+                                        <p class="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                                            {{ $assignedBridge ? 'Spools silently with locked copies, paper size, duplex, and color settings directly to hardware.' : 'Dispatched directly inside locked inline viewer without loose file copies.' }}
+                                        </p>
+                                    </div>
+                                </div>
+                                <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
+                                    @if ($assignedBridge)
+                                        <button
+                                            type="button"
+                                            wire:click="dispatchDirectPrint({{ $ticketItem->id }})"
+                                            class="flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                                        >
+                                            <flux:icon name="bolt" class="size-3.5" />
+                                            <span>Direct Print to Hardware</span>
+                                        </button>
+                                    @endif
+                                    <button
+                                        type="button"
+                                        wire:click="openPrintPreview({{ $ticketItem->id }})"
+                                        class="flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white transition-colors flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                                    >
+                                        <flux:icon name="printer" class="size-3.5" />
+                                        <span>Direct Print Preview</span>
+                                    </button>
+                                    @if ($ticketItem->printer?->is_wide_format)
+                                        <a
+                                            href="{{ route('orders.file', ['order' => $ticketItem->order_id, 'kind' => 'document', 'item' => $ticketItem->id]) }}"
+                                            download="{{ $ticketItem->document_original_name ?? 'Document.pdf' }}"
+                                            class="px-3 py-2 rounded-xl text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 dark:bg-indigo-500/20 dark:hover:bg-indigo-500/30 dark:text-indigo-300 dark:border-indigo-500/40 transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                                        >
+                                            <span>RIP Export</span>
+                                        </a>
+                                    @endif
                                 </div>
                             </div>
-                            <div class="flex items-center gap-2 w-full sm:w-auto shrink-0">
-                                <button
-                                    type="button"
-                                    wire:click="openPrintPreview({{ $ticketItem->id }})"
-                                    class="flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white transition-colors flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
-                                >
-                                    <flux:icon name="printer" class="size-3.5" />
-                                    <span>Direct Print Preview</span>
-                                </button>
-                                @if ($ticketItem->printer?->is_wide_format)
-                                    <a
-                                        href="{{ route('orders.file', ['order' => $ticketItem->order_id, 'kind' => 'document', 'item' => $ticketItem->id]) }}"
-                                        download="{{ $ticketItem->document_original_name ?? 'Document.pdf' }}"
-                                        class="px-3 py-2 rounded-xl text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 dark:bg-indigo-500/20 dark:hover:bg-indigo-500/30 dark:text-indigo-300 dark:border-indigo-500/40 transition-colors flex items-center justify-center gap-1 cursor-pointer"
-                                    >
-                                        <span>RIP Export</span>
-                                    </a>
-                                @endif
-                            </div>
+
+                            @if ($preflight)
+                                @php
+                                    $detectedPages = (int) ($preflight['detected_total_pages'] ?? 0);
+                                    $detectedBw = (int) ($preflight['detected_bw_pages'] ?? 0);
+                                    $detectedColor = (int) ($preflight['detected_color_pages'] ?? 0);
+                                    $detectedSize = (string) ($preflight['detected_paper_size'] ?? 'Unknown');
+                                    $pageOverride = $detectedPages > 0 && $detectedPages !== (int) $ticketItem->total_pages_count;
+                                    $sizeMismatch = (bool) ($preflight['paper_size_mismatch'] ?? false);
+                                @endphp
+                                <div class="flex flex-wrap items-center gap-2 border-t border-sky-200/80 dark:border-blue-500/30 pt-2.5 text-[11px]">
+                                    <span class="font-bold text-slate-700 dark:text-slate-200">PDF Preflight:</span>
+                                    <span class="pq-badge-neutral tabular-nums">{{ $detectedPages }} pages ({{ $detectedBw }} B&amp;W / {{ $detectedColor }} Color)</span>
+                                    <span class="pq-badge-neutral">Detected {{ $detectedSize }}</span>
+                                    @if ($pageOverride)
+                                        <span class="pq-badge-warning">Customer declared {{ $ticketItem->total_pages_count }} pages (verify before lock)</span>
+                                    @endif
+                                    @if ($sizeMismatch)
+                                        <span class="pq-badge-warning">Paper size mismatch detected</span>
+                                    @endif
+                                </div>
+                            @endif
                         </div>
                     @else
                         <div class="p-4 rounded-2xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
@@ -1667,15 +1951,24 @@ new #[Title('Production Operations Hub')] class extends Component {
                             <label class="block text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1.5">
                                 Assigned Equipment / Workstation
                             </label>
+                            @php
+                                $fleetNames = $this->shopPrinters->pluck('name')->all();
+                                $hasCurrentMachine = is_string($assignedMachine) && trim($assignedMachine) !== '' && ! in_array($assignedMachine, $fleetNames, true);
+                            @endphp
                             <select 
                                 wire:model="assignedMachine"
                                 class="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 focus:border-blue-600 dark:focus:border-blue-400 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-white outline-none"
                             >
-                                <option value="Canon Laser ImageRUNNER Pro 1">Canon Laser ImageRUNNER Pro 1</option>
-                                <option value="Epson Heavy Duty WorkForce 2">Epson Heavy Duty WorkForce 2</option>
-                                <option value="Digital Hot Foil Press Alpha">Digital Hot Foil Press Alpha</option>
-                                <option value="Fastback Thermal Binding Press">Fastback Thermal Binding Press</option>
-                                <option value="Manual Stamping Jig Station">Manual Stamping Jig Station</option>
+                                @if ($hasCurrentMachine)
+                                    <option value="{{ $assignedMachine }}">{{ $assignedMachine }}</option>
+                                @endif
+                                @forelse ($this->shopPrinters as $shopPrinterOption)
+                                    <option value="{{ $shopPrinterOption->name }}">
+                                        {{ $shopPrinterOption->name }} ({{ ucfirst($shopPrinterOption->status) }})
+                                    </option>
+                                @empty
+                                    <option value="Shop Standard Workstation">Shop Standard Workstation</option>
+                                @endforelse
                             </select>
                         </div>
 
@@ -1998,10 +2291,4 @@ new #[Title('Production Operations Hub')] class extends Component {
             </div>
         </div>
     @endif
-
-    @persist('toast')
-        <flux:toast.group>
-            <flux:toast />
-        </flux:toast.group>
-    @endpersist
 </div>

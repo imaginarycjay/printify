@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property float $amount
  * @property string|null $reference_no
  * @property string|null $proof_path
+ * @property int|null $proof_file_size_bytes
  * @property string $status
  * @property string|null $rejection_reason
  * @property int|null $verified_by
@@ -34,6 +35,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'amount',
     'reference_no',
     'proof_path',
+    'proof_file_size_bytes',
     'status',
     'rejection_reason',
     'verified_by',
@@ -71,6 +73,7 @@ class Payment extends Model
     {
         return [
             'amount' => 'float',
+            'proof_file_size_bytes' => 'integer',
             'verified_at' => 'datetime',
             'submitted_at' => 'datetime',
         ];

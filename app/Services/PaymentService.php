@@ -16,6 +16,7 @@ class PaymentService
     public function __construct(
         private InventoryDeductionService $inventoryDeductionService,
         private AuditLogger $auditLogger,
+        private StorageTelemetryService $storageTelemetryService,
     ) {}
 
     /**
@@ -99,6 +100,12 @@ class PaymentService
             )->validate();
         }
 
+        $order->loadMissing('printShop');
+        $incomingProofBytes = $this->storageTelemetryService->resolveFileSizeBytes($existingProofPath, $proofFile);
+        if ($order->printShop !== null && $incomingProofBytes > 0) {
+            $this->storageTelemetryService->assertShopHasStorageCapacity($order->printShop, $incomingProofBytes, 'proof_file');
+        }
+
         $storedProofPath = $existingProofPath;
         if ($proofFile !== null) {
             $stored = $proofFile->store('orders/payments', 'local');
@@ -106,6 +113,9 @@ class PaymentService
                 $storedProofPath = $stored;
             }
         }
+        $proofFileSizeBytes = $storedProofPath !== null
+            ? $this->storageTelemetryService->resolveFileSizeBytes($storedProofPath, $proofFile)
+            : null;
 
         return DB::transaction(function () use (
             $order,
@@ -115,6 +125,7 @@ class PaymentService
             $roundedAmount,
             $normalizedRef,
             $storedProofPath,
+            $proofFileSizeBytes,
         ): Payment {
             /** @var Order $lockedOrder */
             $lockedOrder = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
@@ -134,6 +145,7 @@ class PaymentService
                 'amount' => $roundedAmount,
                 'reference_no' => $normalizedRef,
                 'proof_path' => $storedProofPath,
+                'proof_file_size_bytes' => $proofFileSizeBytes,
                 'status' => Payment::STATUS_PENDING,
                 'submitted_at' => now(),
             ]);

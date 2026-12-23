@@ -22,6 +22,7 @@ class OrderCheckoutService
     public function __construct(
         private InventoryDeductionService $inventoryDeductionService,
         private AuditLogger $auditLogger,
+        private StorageTelemetryService $storageTelemetryService,
     ) {}
 
     /**
@@ -327,6 +328,7 @@ class OrderCheckoutService
                     'uploaded_file' => $uploadedFile,
                     'existing_file_path' => $existingPath,
                     'document_original_name' => $rawItem['document_original_name'] ?? null,
+                    'preflight_metadata' => is_array($rawItem['preflight_metadata'] ?? null) ? $rawItem['preflight_metadata'] : null,
                     'unit_price' => $pricing['unit_price'],
                     'total_price' => $pricing['total_price'],
                 ];
@@ -367,6 +369,7 @@ class OrderCheckoutService
                     'uploaded_file' => $uploadedFile,
                     'existing_file_path' => $existingPath,
                     'document_original_name' => $rawItem['document_original_name'] ?? null,
+                    'preflight_metadata' => is_array($rawItem['preflight_metadata'] ?? null) ? $rawItem['preflight_metadata'] : null,
                     'unit_price' => $pricing['per_copy_total'],
                     'total_price' => $pricing['total_price'],
                 ];
@@ -385,6 +388,15 @@ class OrderCheckoutService
                 ? ($thesisConfig !== null ? (int) $thesisConfig->rush_lead_time_days : 1)
                 : ($thesisConfig !== null ? (int) $thesisConfig->standard_lead_time_days : 4))
             : ($isRush ? 1 : 2);
+
+        $incomingBytes = 0;
+        foreach ($preparedItems as $itemData) {
+            $incomingBytes += $this->storageTelemetryService->resolveFileSizeBytes(
+                $itemData['existing_file_path'],
+                $itemData['uploaded_file'] instanceof UploadedFile ? $itemData['uploaded_file'] : null,
+            );
+        }
+        $this->storageTelemetryService->assertShopHasStorageCapacity($shop, $incomingBytes, 'cart');
 
         $newlyStoredFiles = [];
 
@@ -428,16 +440,21 @@ class OrderCheckoutService
                 foreach ($preparedItems as $itemData) {
                     $filePath = $itemData['existing_file_path'];
                     $originalName = $itemData['document_original_name'];
+                    $uploadedFile = $itemData['uploaded_file'] instanceof UploadedFile ? $itemData['uploaded_file'] : null;
 
-                    if ($itemData['uploaded_file'] instanceof UploadedFile) {
+                    if ($uploadedFile instanceof UploadedFile) {
                         $folder = $itemData['service_key'] === 'thesis_binding' ? 'orders/manuscripts' : 'orders/documents';
-                        $stored = $itemData['uploaded_file']->store($folder, 'local');
+                        $stored = $uploadedFile->store($folder, 'local');
                         if (is_string($stored)) {
                             $filePath = $stored;
                             $newlyStoredFiles[] = $stored;
                         }
-                        $originalName = $itemData['uploaded_file']->getClientOriginalName();
+                        $originalName = $uploadedFile->getClientOriginalName();
                     }
+
+                    $fileSizeBytes = $filePath !== null
+                        ? $this->storageTelemetryService->resolveFileSizeBytes($filePath, $uploadedFile)
+                        : null;
 
                     OrderItem::create([
                         'order_id' => $order->id,
@@ -457,6 +474,8 @@ class OrderCheckoutService
                         'selected_addons' => $itemData['selected_addons'],
                         'document_file_path' => $filePath,
                         'document_original_name' => $originalName,
+                        'document_file_size_bytes' => $fileSizeBytes,
+                        'preflight_metadata' => $itemData['preflight_metadata'],
                         'unit_price' => $itemData['unit_price'],
                         'total_price' => $itemData['total_price'],
                         'production_stage' => Order::STAGE_QUEUE,

@@ -10,7 +10,7 @@ use Livewire\Component;
 new class extends Component {
     public function rendering(mixed $view): void
     {
-        $view->layout('layouts.blank');
+        $view->layout('layouts.app');
     }
 
     public string $active_tab = 'overview';
@@ -462,7 +462,7 @@ new class extends Component {
     }
 }; ?>
 
-<div class="h-screen w-screen overflow-hidden no-scrollbar pq-page flex flex-col md:flex-row relative">
+<div class="pq-page flex flex-col justify-between relative">
     @php
         $user = auth()->user();
         $shop = $user?->printShop;
@@ -523,123 +523,77 @@ new class extends Component {
             ->get();
     @endphp
 
-    <!-- Mobile Top Header Bar -->
-    <div class="md:hidden flex items-center justify-between gap-2 px-4 py-3 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 z-30">
-        <div class="flex items-center gap-2.5 min-w-0">
-            <x-app-back-link :href="$invBack['url']" :label="$invBack['label']" :navigate="true" />
-            <span class="font-bold text-slate-900 dark:text-white text-sm truncate">Inventory Hub</span>
-        </div>
-        <div class="flex items-center gap-2 shrink-0">
-            <x-theme-toggle />
-            <button wire:click="$toggle('mobile_menu_open')" class="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 cursor-pointer" aria-label="Toggle inventory menu">
-                <flux:icon name="bars-3" class="size-5" />
-            </button>
-        </div>
-    </div>
-
-    <!-- Sticky Vertical Left Navigation Sidebar -->
-    <aside class="w-full md:w-64 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col justify-between h-screen overflow-y-auto no-scrollbar relative z-20 shrink-0 {{ $mobile_menu_open ? 'block' : 'hidden md:flex' }}">
-        <div class="p-5 space-y-6">
-            <!-- App Header & Back Link -->
-            <div>
-                <div class="flex items-center justify-between gap-2 mb-4">
-                    <x-app-back-link :href="$invBack['url']" :label="$invBack['label']" :navigate="true" />
-                    <x-theme-toggle />
-                </div>
-                <div class="flex items-center gap-3">
-                    <span class="flex size-10 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-                        <flux:icon name="archive-box" class="size-5" />
-                    </span>
-                    <div>
-                        <h2 class="text-sm font-bold text-slate-900 dark:text-white tracking-tight">Inventory Hub</h2>
-                        <p class="text-[11px] text-slate-500 dark:text-slate-400">Shop Supplies & Stock Controls</p>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Main Tab Navigation Links -->
-            <nav class="space-y-1">
-                <div class="px-3 pb-1 text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Inventory Tools</div>
-
-                <!-- Overview Tab -->
-                <button
-                    wire:click="$set('active_tab', 'overview')"
-                    class="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer {{ $active_tab === 'overview' ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 font-bold' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/60 border border-transparent' }}"
-                >
-                    <div class="flex items-center gap-2.5">
-                        <flux:icon name="chart-pie" class="size-4 text-emerald-600 dark:text-emerald-400" />
-                        <span>Overview & Analytics</span>
-                    </div>
-                    @if ($restockNeededCount > 0)
-                        <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold pq-badge-warning tabular-nums">
-                            {{ $restockNeededCount }}
-                        </span>
-                    @endif
-                </button>
-
-                <!-- Materials & Products Tab -->
-                <button
-                    wire:click="$set('active_tab', 'materials')"
-                    class="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer {{ $active_tab === 'materials' ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 font-bold' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/60 border border-transparent' }}"
-                >
-                    <div class="flex items-center gap-2.5">
-                        <flux:icon name="cube" class="size-4 text-teal-600 dark:text-teal-400" />
-                        <span>Materials & Products</span>
-                    </div>
-                    <span class="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums">{{ $totalItemsCount }}</span>
-                </button>
-
-                <!-- Stock Movements Tab -->
-                <button
-                    wire:click="$set('active_tab', 'movements')"
-                    class="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer {{ $active_tab === 'movements' ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 font-bold' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/60 border border-transparent' }}"
-                >
-                    <div class="flex items-center gap-2.5">
-                        <flux:icon name="arrows-right-left" class="size-4 text-sky-600 dark:text-sky-400" />
-                        <span>Stock Movements Log</span>
-                    </div>
-                    <span class="text-[10px] text-slate-500 dark:text-slate-400">Audit</span>
-                </button>
-
-                <!-- Restock PO Generator Tab -->
-                <button
-                    wire:click="$set('active_tab', 'restock_po')"
-                    class="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer {{ $active_tab === 'restock_po' ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 font-bold' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/60 border border-transparent' }}"
-                >
-                    <div class="flex items-center gap-2.5">
-                        <flux:icon name="shopping-cart" class="size-4 text-amber-600 dark:text-amber-400" />
-                        <span>Restock Requisition (PO)</span>
-                    </div>
-                    @if ($lowStockItems->count() > 0)
-                        <span class="size-2 rounded-full bg-amber-500"></span>
-                    @endif
-                </button>
-            </nav>
-
-            <!-- Linked Printing Apps Shortcuts -->
-            <div class="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
-                <div class="px-3 text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Linked Services</div>
-                <a href="{{ route('owner.thesis-binding') }}" wire:navigate class="flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-indigo-700 dark:hover:text-indigo-300 hover:bg-slate-100 dark:hover:bg-slate-800/50 transition-colors">
-                    <flux:icon name="book-open" class="size-3.5 text-indigo-600 dark:text-indigo-400" />
-                    <span>Thesis Binding BOM</span>
-                </a>
-            </div>
-        </div>
-
-        <!-- Sidebar User Footer -->
-        <div class="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 flex items-center justify-between">
-            <div class="flex items-center gap-2 min-w-0">
-                <x-user-avatar :user="$user" size="sm" />
-                <span class="text-xs font-bold text-slate-800 dark:text-slate-300 truncate max-w-[120px]">{{ $user?->name }}</span>
-            </div>
-            <a href="{{ route('owner.dashboard') }}" wire:navigate class="text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 transition-colors" title="Back to Launcher">
-                <flux:icon name="squares-2x2" class="size-4" />
-            </a>
-        </div>
-    </aside>
+    <!-- Unified Top Workspace Header (No Duplicate Sidebar) -->
+    <x-workspace-header
+        title="Inventory Hub"
+        :subtitle="($shop ? $shop->name : 'PressQueue').' · Shop Supplies, BOM Materials & Stock Controls'"
+        icon="archive-box"
+        icon-classes="border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+        :back-url="$invBack['url']"
+        :back-label="$invBack['label']"
+        :full-width="true"
+    >
+        <a href="{{ route('owner.thesis-binding') }}" wire:navigate class="hidden sm:inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:border-blue-600 hover:text-slate-950 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-blue-400 dark:hover:text-white transition-colors">
+            <flux:icon name="book-open" class="size-3.5 text-indigo-600 dark:text-indigo-400" />
+            <span>Thesis Binding BOM</span>
+        </a>
+        <button
+            type="button"
+            wire:click="openAddItemModal"
+            class="min-h-10 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+        >
+            <flux:icon name="plus" class="size-4" />
+            <span class="hidden sm:inline">Add Material</span>
+        </button>
+        <x-user-header-controls :user="$user" profile-subtitle="Shop Owner" />
+    </x-workspace-header>
 
     <!-- Main Workspace Body -->
-    <main class="flex-1 h-screen overflow-y-auto no-scrollbar p-4 sm:p-8 space-y-6 relative z-10">
+    <main class="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-8 py-6 space-y-6 relative z-10">
+        <!-- Horizontal Tab Switcher -->
+        <div class="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+            <button
+                type="button"
+                wire:click="$set('active_tab', 'overview')"
+                class="px-4 py-2 rounded-xl text-xs transition-colors cursor-pointer inline-flex items-center gap-2 {{ $active_tab === 'overview' ? 'bg-emerald-600 text-white font-black shadow-xs' : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-slate-800 font-bold' }}"
+            >
+                <flux:icon name="chart-pie" class="size-4" />
+                <span>Overview &amp; Analytics</span>
+                @if ($restockNeededCount > 0)
+                    <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums {{ $active_tab === 'overview' ? 'bg-white text-emerald-700' : 'pq-badge-warning' }}">
+                        {{ $restockNeededCount }}
+                    </span>
+                @endif
+            </button>
+
+            <button
+                type="button"
+                wire:click="$set('active_tab', 'materials')"
+                class="px-4 py-2 rounded-xl text-xs transition-colors cursor-pointer inline-flex items-center gap-2 {{ $active_tab === 'materials' ? 'bg-emerald-600 text-white font-black shadow-xs' : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-slate-800 font-bold' }}"
+            >
+                <flux:icon name="cube" class="size-4" />
+                <span>Materials &amp; Products</span>
+                <span class="text-[10px] tabular-nums opacity-80">({{ $totalItemsCount }})</span>
+            </button>
+
+            <button
+                type="button"
+                wire:click="$set('active_tab', 'movements')"
+                class="px-4 py-2 rounded-xl text-xs transition-colors cursor-pointer inline-flex items-center gap-2 {{ $active_tab === 'movements' ? 'bg-emerald-600 text-white font-black shadow-xs' : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-slate-800 font-bold' }}"
+            >
+                <flux:icon name="arrows-right-left" class="size-4" />
+                <span>Stock Movements Log</span>
+            </button>
+
+            <button
+                type="button"
+                wire:click="$set('active_tab', 'restock_po')"
+                class="px-4 py-2 rounded-xl text-xs transition-colors cursor-pointer inline-flex items-center gap-2 {{ $active_tab === 'restock_po' ? 'bg-emerald-600 text-white font-black shadow-xs' : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-slate-800 font-bold' }}"
+            >
+                <flux:icon name="shopping-cart" class="size-4" />
+                <span>Restock Requisition (PO)</span>
+            </button>
+        </div>
         <!-- Toast Notification Banner -->
         @if ($statusMessage)
             <div class="p-4 rounded-2xl pq-badge-success text-xs font-bold flex items-center justify-between">
@@ -760,30 +714,58 @@ new class extends Component {
                             </span>
                         </div>
 
-                        <!-- Velocity Items Table -->
+                        <!-- Velocity Items Table (Real 7-Day StockMovement Consumption) -->
+                        @php
+                            $sevenDayBurnMap = StockMovement::whereIn('inventory_item_id', $allItems->pluck('id'))
+                                ->whereIn('movement_type', [
+                                    StockMovement::TYPE_PRODUCTION_DEDUCTION,
+                                    StockMovement::TYPE_SPOILAGE_WASTE,
+                                    StockMovement::TYPE_REWORK_SPOILAGE,
+                                ])
+                                ->where('created_at', '>=', now()->subDays(7))
+                                ->get()
+                                ->groupBy('inventory_item_id')
+                                ->map(fn ($rows) => round((float) $rows->sum(fn ($m) => abs((float) $m->quantity)) / 7, 2));
+
+                            $velocityItems = $allItems
+                                ->sortByDesc(fn ($i) => (float) ($sevenDayBurnMap->get($i->id) ?? 0.0))
+                                ->take(6);
+                        @endphp
                         <div class="space-y-3 pt-2">
-                            @foreach ($allItems->take(5) as $vItem)
+                            @foreach ($velocityItems as $vItem)
                                 @php
-                                    $dailyBurn = max(0.5, round($vItem->reorder_level / 4, 1)); // Demo velocity formula
-                                    $daysRemaining = $vItem->stock_qty > 0 ? round($vItem->stock_qty / $dailyBurn, 1) : 0;
-                                    $percentStock = min(100, max(0, round(($vItem->stock_qty / max(1, $vItem->reorder_level * 2)) * 100)));
+                                    $dailyBurn = (float) ($sevenDayBurnMap->get($vItem->id) ?? 0.0);
+                                    $availableQty = $vItem->availableQty();
+                                    $daysRemaining = $dailyBurn > 0 ? round($availableQty / $dailyBurn, 1) : null;
                                 @endphp
                                 <div class="pq-well p-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                                    <div class="space-y-1 max-w-xs">
-                                        <div class="flex items-center gap-2">
+                                    <div class="space-y-1 max-w-sm">
+                                        <div class="flex items-center gap-2 flex-wrap">
                                             <span class="text-xs font-bold text-slate-900 dark:text-slate-100">{{ $vItem->name }}</span>
                                             <span class="text-[10px] text-slate-500 font-mono">({{ $vItem->sku ?? 'NO-SKU' }})</span>
+                                            @if ($dailyBurn > 0)
+                                                <span class="px-1.5 py-0.5 rounded text-[9px] font-bold pq-badge-success">Active Burn</span>
+                                            @else
+                                                <span class="px-1.5 py-0.5 rounded text-[9px] font-bold pq-badge-neutral">Idle (7d)</span>
+                                            @endif
                                         </div>
                                         <div class="text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
-                                            Burn: <strong class="text-emerald-700 dark:text-emerald-400">{{ $dailyBurn }} {{ $vItem->unit }}/day</strong> &bull; Reorder Point: {{ $vItem->reorder_level }} {{ $vItem->unit }}
+                                            Burn: <strong class="text-emerald-700 dark:text-emerald-400">{{ number_format($dailyBurn, 2) }} {{ $vItem->unit }}/day</strong> &bull; Reorder Point: {{ $vItem->reorder_level }} {{ $vItem->unit }}
                                         </div>
                                     </div>
 
                                     <div class="flex items-center gap-4 w-full sm:w-auto justify-between sm:justify-end">
                                         <div class="text-right tabular-nums">
-                                            <div class="text-xs font-bold text-slate-900 dark:text-white">{{ $vItem->stock_qty }} {{ $vItem->unit }}</div>
-                                            <div class="text-[10px] {{ $daysRemaining <= 3 ? 'text-rose-700 dark:text-rose-400 font-bold' : 'text-slate-500 dark:text-slate-400' }}">
-                                                ~{{ $daysRemaining }} days remaining
+                                            <div class="text-xs font-bold text-slate-900 dark:text-white">
+                                                {{ $availableQty }} avail. <span class="text-[10px] font-normal text-slate-500">/ {{ $vItem->stock_qty }} on hand</span>
+                                            </div>
+                                            @if ((float) ($vItem->reserved_qty ?? 0) > 0)
+                                                <div class="text-[10px] font-semibold text-amber-700 dark:text-amber-400">
+                                                    {{ (float) $vItem->reserved_qty }} {{ $vItem->unit }} reserved
+                                                </div>
+                                            @endif
+                                            <div class="text-[10px] {{ $daysRemaining !== null && $daysRemaining <= 3 ? 'text-rose-700 dark:text-rose-400 font-bold' : 'text-slate-500 dark:text-slate-400' }}">
+                                                {{ $daysRemaining !== null ? "~{$daysRemaining} days remaining" : 'No 7-day burn yet' }}
                                             </div>
                                         </div>
                                         <button

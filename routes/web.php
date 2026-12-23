@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Route;
 Route::view('/', 'welcome')->name('home');
 Route::livewire('shops', 'pages::shops')->name('shops.index');
 Route::livewire('shops/{shop}', 'pages::shop')->whereNumber('shop')->name('shops.show');
+Route::livewire('track/{code?}', 'pages::track-order')->middleware('throttle:60,1')->name('orders.track');
 Route::middleware(['guest', 'throttle:20,1'])->group(function (): void {
     Route::get('auth/google/redirect', [GoogleAuthController::class, 'redirect'])->name('auth.google.redirect');
     Route::get('auth/google/callback', [GoogleAuthController::class, 'callback'])->name('auth.google.callback');
@@ -19,13 +20,18 @@ Route::post('staff-invitations/{token}', [PlatformController::class, 'accept'])-
 Route::middleware(['auth', 'role:platform_admin'])->group(function (): void {
     Route::livewire('admin/shops', 'pages::admin-shops')->name('admin.shops');
     Route::post('admin/shops/{shop}', [PlatformController::class, 'review'])->name('admin.shops.review');
+    Route::patch('admin/storage/shops/{shop}/quota', [PlatformController::class, 'updateShopQuota'])->name('admin.shops.quota');
     Route::post('admin/settings', [PlatformController::class, 'updateSettings'])->name('admin.settings.update');
+    Route::post('admin/storage/purge', [PlatformController::class, 'purgeStorage'])->name('admin.storage.purge');
 });
 Route::middleware(['auth', 'role:business_owner'])->group(function (): void {
     Route::livewire('owner/platform', 'pages::owner-platform')->name('owner.platform');
     Route::post('owner/platform', [PlatformController::class, 'saveShop'])->name('owner.platform.save');
+    Route::post('owner/payment-channels', [PlatformController::class, 'savePaymentChannels'])->name('owner.payment-channels.save');
+    Route::get('owner/shop-qr', [PlatformController::class, 'shopQrStandee'])->name('owner.shop-qr');
     Route::post('owner/printers', [PlatformController::class, 'storePrinter'])->name('owner.printers.store');
     Route::patch('owner/printers/{printer}', [PlatformController::class, 'updatePrinter'])->name('owner.printers.update');
+    Route::post('owner/printers/{printer}/bridge-token', [PlatformController::class, 'rotatePrinterBridgeToken'])->name('owner.printers.bridge-token');
     Route::delete('owner/printers/{printer}', [PlatformController::class, 'destroyPrinter'])->name('owner.printers.destroy');
     Route::post('owner/services/{service}/availability', [PlatformController::class, 'availability'])->name('owner.availability');
     Route::post('owner/staff/invite', [PlatformController::class, 'invite'])->name('owner.staff.invite');
@@ -38,10 +44,16 @@ Route::get('orders/{order}/receipt', [PlatformController::class, 'receipt'])->mi
 Route::middleware(['auth', 'verified'])->group(function () {
     // Smart Single Sign-On (SSO) Role Redirector
     Route::livewire('dashboard', 'pages::dashboard')->name('dashboard');
+    Route::livewire('notifications', 'pages::notifications')->name('notifications.index');
+    Route::livewire('messages', 'pages::messages')->name('messages.index');
 
     // Business Owner Routes (Strictly Restricted to Business Owner)
     Route::prefix('owner')->name('owner.')->middleware('role:business_owner')->group(function () {
         Route::livewire('dashboard', 'pages::owner.owner-dashboard')->name('dashboard');
+        Route::livewire('orders', 'pages::owner.orders')->name('orders');
+        Route::livewire('pos', 'pages::owner.pos')->name('pos');
+        Route::livewire('customers', 'pages::owner.customers')->name('customers');
+        Route::livewire('production', 'pages::staff.staff-dashboard')->name('production-hub');
         Route::livewire('setup', 'pages::owner.owner-wizard')->name('wizard');
         Route::livewire('analytics', 'pages::owner.analytics-hub')->name('analytics-hub');
         Route::livewire('inventory', 'pages::owner.inventory-hub')->name('inventory-hub');

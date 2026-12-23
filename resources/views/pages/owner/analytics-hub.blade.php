@@ -3,6 +3,7 @@
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\PrintShop;
+use App\Models\ShopExpense;
 use App\Services\PaymentService;
 use App\Services\ReportService;
 use App\Services\SalesAnalyticsService;
@@ -17,18 +18,30 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 new #[Title('Sales & Financial Analytics Hub')] class extends Component {
     public function rendering(mixed $view): void
     {
-        $view->layout('layouts.blank');
+        $view->layout('layouts.app');
     }
 
     #[Url(as: 'tab', except: 'overview')]
-    public string $active_tab = 'overview'; // overview, payments, reports
+    public string $active_tab = 'overview'; // overview, payments, expenses, reports
 
     public function mount(): void
     {
-        if (! in_array($this->active_tab, ['overview', 'payments', 'reports'], true)) {
+        if (! in_array($this->active_tab, ['overview', 'payments', 'expenses', 'reports'], true)) {
             $this->active_tab = 'overview';
         }
+        $this->expense_date = date('Y-m-d');
     }
+
+    // Operating Expenses form fields
+    public string $expense_category = ShopExpense::CATEGORY_UTILITIES;
+
+    public string $expense_description = '';
+
+    public float $expense_amount = 0.0;
+
+    public string $expense_date = '';
+
+    public string $expense_reference_no = '';
     public string $report_type = 'sales'; // inventory, sales, schedule
     public string $selected_period = 'this_month'; // today, 7d, this_month, ytd, all_time
     public string $selected_service = 'all'; // all, thesis_binding
@@ -246,6 +259,61 @@ new #[Title('Sales & Financial Analytics Hub')] class extends Component {
             variant: 'success'
         );
     }
+
+    public function addExpense(): void
+    {
+        $this->validate([
+            'expense_category' => ['required', 'in:'.implode(',', array_keys(ShopExpense::categories()))],
+            'expense_description' => ['required', 'string', 'min:2', 'max:255'],
+            'expense_amount' => ['required', 'numeric', 'min:0.01'],
+            'expense_date' => ['required', 'date'],
+            'expense_reference_no' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        $shop = $this->shop;
+        $user = auth()->user();
+        if (! $shop || ! $user) {
+            return;
+        }
+
+        ShopExpense::create([
+            'print_shop_id' => $shop->id,
+            'category' => $this->expense_category,
+            'description' => trim($this->expense_description),
+            'amount' => round((float) $this->expense_amount, 2),
+            'expense_date' => $this->expense_date,
+            'reference_no' => trim($this->expense_reference_no) !== '' ? trim($this->expense_reference_no) : null,
+            'logged_by' => $user->id,
+        ]);
+
+        $this->expense_description = '';
+        $this->expense_amount = 0.0;
+        $this->expense_reference_no = '';
+        $this->resetValidation();
+
+        \Flux\Flux::toast(
+            text: 'Operating expense recorded and deducted from Net Profit.',
+            heading: 'Expense Saved',
+            variant: 'success'
+        );
+    }
+
+    public function deleteExpense(int $expenseId): void
+    {
+        $shop = $this->shop;
+        if (! $shop) {
+            return;
+        }
+
+        $expense = ShopExpense::where('print_shop_id', $shop->id)->findOrFail($expenseId);
+        $expense->delete();
+
+        \Flux\Flux::toast(
+            text: 'Operating expense removed from ledger.',
+            heading: 'Expense Deleted',
+            variant: 'warning'
+        );
+    }
 }; ?>
 
 <div class="min-h-screen w-full pq-page flex flex-col justify-between relative">
@@ -265,6 +333,7 @@ new #[Title('Sales & Financial Analytics Hub')] class extends Component {
             'average_order_value' => 0.0,
             'raw_material_cost' => 0.0,
             'spoilage_loss' => 0.0,
+            'operating_expenses' => 0.0,
             'net_profit' => 0.0,
             'profit_margin_pct' => 0.0,
             'rush_revenue' => 0.0,
@@ -357,6 +426,21 @@ new #[Title('Sales & Financial Analytics Hub')] class extends Component {
                 default => $reportService->buildSalesReport($shop, $selected_period),
             }
             : null;
+
+        $expenseCategories = ShopExpense::categories();
+        $shopExpenses = ($shop && $active_tab === 'expenses')
+            ? $shop->expenses()->with('logger')->take(50)->get()
+            : collect();
+        $totalRecordedExpenses = round((float) $shopExpenses->sum('amount'), 2);
+        $categoryTotals = $shopExpenses
+            ->groupBy('category')
+            ->map(fn ($group, $cat) => [
+                'label' => $expenseCategories[$cat] ?? ucfirst((string) $cat),
+                'total' => round((float) $group->sum('amount'), 2),
+                'count' => $group->count(),
+            ])
+            ->sortByDesc('total')
+            ->values();
     @endphp
 
     <!-- Top Navigation Header -->
@@ -403,6 +487,13 @@ new #[Title('Sales & Financial Analytics Hub')] class extends Component {
                         {{ $pendingProofs->count() }}
                     </span>
                 @endif
+            </button>
+            <button
+                wire:click="$set('active_tab', 'expenses')"
+                class="px-4 py-2 rounded-xl text-xs transition-colors cursor-pointer flex items-center gap-2 {{ $active_tab === 'expenses' ? 'bg-blue-600 text-white font-black shadow-xs' : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-slate-800 font-bold' }}"
+            >
+                <flux:icon name="receipt-percent" class="size-3.5" />
+                <span>Operating Expenses</span>
             </button>
             <button
                 wire:click="$set('active_tab', 'reports')"
@@ -532,7 +623,10 @@ new #[Title('Sales & Financial Analytics Hub')] class extends Component {
                         ₱{{ number_format($metrics['net_profit'], 2) }}
                     </h3>
                     <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-                        Est. Material Cost: <span class="text-slate-800 dark:text-slate-300 font-semibold">₱{{ number_format($metrics['raw_material_cost'], 2) }}</span>
+                        Materials: <span class="text-slate-800 dark:text-slate-300 font-semibold">₱{{ number_format($metrics['raw_material_cost'], 2) }}</span>
+                        @if (($metrics['operating_expenses'] ?? 0) > 0)
+                            &bull; OpEx: <span class="text-rose-700 dark:text-rose-400 font-semibold">-₱{{ number_format($metrics['operating_expenses'], 2) }}</span>
+                        @endif
                     </p>
                 </div>
             </div>
@@ -1361,6 +1455,112 @@ new #[Title('Sales & Financial Analytics Hub')] class extends Component {
                         </div>
                     @endforeach
                 @endif
+            </div>
+        @endif
+
+        @if ($active_tab === 'expenses')
+            <div class="space-y-6">
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+                    <div class="pq-card p-6 space-y-4">
+                        <div class="border-b border-slate-200 dark:border-slate-800 pb-3">
+                            <h3 class="text-base font-extrabold text-slate-900 dark:text-white">Log Operating Expense</h3>
+                            <p class="text-xs text-slate-500 dark:text-slate-400">Record utilities, printer repair, rent, and counter expenses to calculate true net income.</p>
+                        </div>
+
+                        <form wire:submit.prevent="addExpense" class="space-y-3 text-xs">
+                            <div class="space-y-1">
+                                <label class="font-bold text-slate-700 dark:text-slate-300">Category *</label>
+                                <select wire:model="expense_category" class="w-full rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-semibold">
+                                    @foreach ($expenseCategories as $cKey => $cLabel)
+                                        <option value="{{ $cKey }}">{{ $cLabel }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <div class="space-y-1">
+                                <label class="font-bold text-slate-700 dark:text-slate-300">Description *</label>
+                                <input wire:model="expense_description" type="text" placeholder="e.g. Monthly electric bill or Canon drum roller replacement" class="w-full rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs" required />
+                                @error('expense_description') <p class="text-[11px] text-rose-600">{{ $message }}</p> @enderror
+                            </div>
+                            <div class="grid grid-cols-2 gap-3">
+                                <div class="space-y-1">
+                                    <label class="font-bold text-slate-700 dark:text-slate-300">Amount (PHP) *</label>
+                                    <input wire:model="expense_amount" type="number" step="0.01" min="0.01" class="w-full rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs tabular-nums" required />
+                                    @error('expense_amount') <p class="text-[11px] text-rose-600">{{ $message }}</p> @enderror
+                                </div>
+                                <div class="space-y-1">
+                                    <label class="font-bold text-slate-700 dark:text-slate-300">Date *</label>
+                                    <input wire:model="expense_date" type="date" class="w-full rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs" required />
+                                </div>
+                            </div>
+                            <div class="space-y-1">
+                                <label class="font-bold text-slate-700 dark:text-slate-300">Receipt / Invoice Ref (Optional)</label>
+                                <input wire:model="expense_reference_no" type="text" placeholder="e.g. OR-2026-8812" class="w-full rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-mono" />
+                            </div>
+                            <button type="submit" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer">
+                                Record Operating Expense
+                            </button>
+                        </form>
+                    </div>
+
+                    <div class="lg:col-span-2 space-y-4">
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            <div class="pq-card p-4">
+                                <p class="text-[11px] font-bold uppercase text-slate-500">Period Operating Expenses</p>
+                                <p class="text-2xl font-black text-rose-700 dark:text-rose-400 mt-1 tabular-nums">₱{{ number_format($metrics['operating_expenses'] ?? 0, 2) }}</p>
+                            </div>
+                            <div class="pq-card p-4">
+                                <p class="text-[11px] font-bold uppercase text-slate-500">All-Time Recorded</p>
+                                <p class="text-2xl font-black text-slate-900 dark:text-white mt-1 tabular-nums">₱{{ number_format($totalRecordedExpenses, 2) }}</p>
+                            </div>
+                            <div class="pq-card p-4">
+                                <p class="text-[11px] font-bold uppercase text-slate-500">Top Category</p>
+                                <p class="text-sm font-extrabold text-slate-900 dark:text-white mt-2 truncate">{{ $categoryTotals->first()['label'] ?? 'None yet' }}</p>
+                            </div>
+                        </div>
+
+                        <div class="pq-card overflow-hidden">
+                            <div class="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                                <h4 class="text-sm font-extrabold text-slate-900 dark:text-white">Expense Ledger</h4>
+                                <span class="text-xs text-slate-500 tabular-nums">{{ $shopExpenses->count() }} entries</span>
+                            </div>
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-left text-xs text-slate-700 dark:text-slate-300">
+                                    <thead class="bg-slate-50 dark:bg-slate-950/70 text-[10px] uppercase text-slate-500">
+                                        <tr>
+                                            <th class="p-3">Date</th>
+                                            <th class="p-3">Category</th>
+                                            <th class="p-3">Description &amp; Ref</th>
+                                            <th class="p-3 text-right">Amount</th>
+                                            <th class="p-3 text-right">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+                                        @forelse ($shopExpenses as $exp)
+                                            <tr wire:key="shop-exp-{{ $exp->id }}">
+                                                <td class="p-3 tabular-nums whitespace-nowrap">{{ $exp->expense_date->format('M d, Y') }}</td>
+                                                <td class="p-3"><span class="px-2 py-0.5 rounded-md text-[10px] font-bold pq-badge-neutral">{{ $expenseCategories[$exp->category] ?? ucfirst($exp->category) }}</span></td>
+                                                <td class="p-3">
+                                                    <div class="font-semibold text-slate-900 dark:text-white">{{ $exp->description }}</div>
+                                                    @if ($exp->reference_no)
+                                                        <div class="text-[10px] font-mono text-slate-500">Ref: {{ $exp->reference_no }}</div>
+                                                    @endif
+                                                </td>
+                                                <td class="p-3 text-right font-bold text-rose-700 dark:text-rose-400 tabular-nums">₱{{ number_format((float) $exp->amount, 2) }}</td>
+                                                <td class="p-3 text-right">
+                                                    <button type="button" wire:click="deleteExpense({{ $exp->id }})" wire:confirm="Delete this expense entry?" class="text-rose-600 hover:underline font-bold cursor-pointer">Delete</button>
+                                                </td>
+                                            </tr>
+                                        @empty
+                                            <tr>
+                                                <td colspan="5" class="p-8 text-center text-slate-500">No operating expenses logged yet.</td>
+                                            </tr>
+                                        @endforelse
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
             </div>
         @endif
     </main>

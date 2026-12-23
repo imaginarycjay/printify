@@ -13,6 +13,8 @@ use Illuminate\Support\Carbon;
  * @property int $min_retention_days
  * @property int $max_retention_days
  * @property int $max_upload_mb
+ * @property int $default_shop_storage_quota_mb
+ * @property int $storage_warning_threshold_percent
  * @property int|null $updated_by
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
@@ -22,6 +24,8 @@ use Illuminate\Support\Carbon;
     'min_retention_days',
     'max_retention_days',
     'max_upload_mb',
+    'default_shop_storage_quota_mb',
+    'storage_warning_threshold_percent',
     'updated_by',
 ])]
 class PlatformSetting extends Model
@@ -38,6 +42,8 @@ class PlatformSetting extends Model
             'min_retention_days' => 'integer',
             'max_retention_days' => 'integer',
             'max_upload_mb' => 'integer',
+            'default_shop_storage_quota_mb' => 'integer',
+            'storage_warning_threshold_percent' => 'integer',
             'updated_by' => 'integer',
         ];
     }
@@ -67,6 +73,8 @@ class PlatformSetting extends Model
             'min_retention_days' => 7,
             'max_retention_days' => 90,
             'max_upload_mb' => 50,
+            'default_shop_storage_quota_mb' => 500,
+            'storage_warning_threshold_percent' => 80,
         ]);
     }
 }

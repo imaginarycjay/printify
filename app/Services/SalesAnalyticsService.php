@@ -6,6 +6,7 @@ use App\Models\InventoryItem;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\PrintShop;
+use App\Models\ShopExpense;
 use App\Models\StockMovement;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
@@ -23,6 +24,7 @@ class SalesAnalyticsService
      *     average_order_value: float,
      *     raw_material_cost: float,
      *     spoilage_loss: float,
+     *     operating_expenses: float,
      *     net_profit: float,
      *     profit_margin_pct: float,
      *     rush_revenue: float,
@@ -59,8 +61,11 @@ class SalesAnalyticsService
         // Compute Spoilage Loss in the specified period
         $spoilageLoss = $this->calculateSpoilageLoss($shop, $period);
 
-        // Net Profit = Gross Revenue - Raw Material Cost - Spoilage Loss
-        $netProfit = $grossRevenue - $rawMaterialCost - $spoilageLoss;
+        // Compute Shop Operating Expenses in the specified period
+        $operatingExpenses = $this->calculateOperatingExpenses($shop, $period);
+
+        // Net Profit = Gross Revenue - Raw Material Cost - Spoilage Loss - Operating Expenses
+        $netProfit = $grossRevenue - $rawMaterialCost - $spoilageLoss - $operatingExpenses;
         $profitMarginPct = $grossRevenue > 0 ? ($netProfit / $grossRevenue) * 100 : 0.0;
 
         return [
@@ -70,6 +75,7 @@ class SalesAnalyticsService
             'average_order_value' => round($aov, 2),
             'raw_material_cost' => round($rawMaterialCost, 2),
             'spoilage_loss' => round($spoilageLoss, 2),
+            'operating_expenses' => round($operatingExpenses, 2),
             'net_profit' => round($netProfit, 2),
             'profit_margin_pct' => round($profitMarginPct, 1),
             'rush_revenue' => round($rushRevenue, 2),
@@ -390,6 +396,22 @@ class SalesAnalyticsService
         }
 
         return $totalLoss;
+    }
+
+    /**
+     * Calculate recorded shop operating expenses for the given period.
+     */
+    protected function calculateOperatingExpenses(PrintShop $shop, string $period): float
+    {
+        $query = ShopExpense::where('print_shop_id', $shop->id);
+
+        if ($period !== 'all_time' && $period !== 'all') {
+            [$startDate, $endDate] = $this->resolveDateRange($period);
+            $query->whereDate('expense_date', '>=', $startDate->toDateString())
+                ->whereDate('expense_date', '<=', $endDate->toDateString());
+        }
+
+        return (float) $query->sum('amount');
     }
 
     /**

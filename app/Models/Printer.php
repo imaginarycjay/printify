@@ -15,6 +15,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property array<int, string>|null $supported_sizes
  * @property string $status
  * @property bool $is_wide_format
+ * @property string $connection_mode
+ * @property string|null $bridge_device_name
+ * @property string|null $bridge_token_hash
+ * @property CarbonInterface|null $bridge_last_seen_at
+ * @property array<string, mixed>|null $bridge_meta
  * @property CarbonInterface|null $created_at
  * @property CarbonInterface|null $updated_at
  */
@@ -24,6 +29,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'supported_sizes',
     'status',
     'is_wide_format',
+    'connection_mode',
+    'bridge_device_name',
+    'bridge_token_hash',
+    'bridge_last_seen_at',
+    'bridge_meta',
 ])]
 class Printer extends Model
 {
@@ -32,6 +42,10 @@ class Printer extends Model
     public const STATUS_MAINTENANCE = 'maintenance';
 
     public const STATUS_OFFLINE = 'offline';
+
+    public const CONNECTION_BROWSER = 'browser';
+
+    public const CONNECTION_BRIDGE = 'bridge';
 
     /**
      * Get the attributes that should be cast.
@@ -43,6 +57,8 @@ class Printer extends Model
         return [
             'supported_sizes' => 'array',
             'is_wide_format' => 'boolean',
+            'bridge_last_seen_at' => 'datetime',
+            'bridge_meta' => 'array',
         ];
     }
 
@@ -64,6 +80,35 @@ class Printer extends Model
     public function orderItems(): HasMany
     {
         return $this->hasMany(OrderItem::class);
+    }
+
+    /**
+     * Spool jobs dispatched to this printer via the Local Print Bridge.
+     *
+     * @return HasMany<PrintSpoolJob, $this>
+     */
+    public function spoolJobs(): HasMany
+    {
+        return $this->hasMany(PrintSpoolJob::class)->latest();
+    }
+
+    /**
+     * Determine whether this printer is configured for silent Local Print Bridge dispatch.
+     */
+    public function isBridgeMode(): bool
+    {
+        return ($this->connection_mode ?? self::CONNECTION_BROWSER) === self::CONNECTION_BRIDGE;
+    }
+
+    /**
+     * Determine whether the paired Local Print Bridge agent reported a heartbeat recently.
+     */
+    public function isBridgeOnline(int $ttlSeconds = 90): bool
+    {
+        return $this->isBridgeMode()
+            && $this->bridge_token_hash !== null
+            && $this->bridge_last_seen_at !== null
+            && $this->bridge_last_seen_at->gte(now()->subSeconds($ttlSeconds));
     }
 
     /**
