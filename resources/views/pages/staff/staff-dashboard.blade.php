@@ -129,10 +129,14 @@ new #[Title('Production Operations Hub')] class extends Component {
             ->latest('created_at');
 
         if ($this->selectedService !== 'all') {
-            $query->where(function ($q): void {
-                $q->where('service_key', $this->selectedService)
-                    ->orWhereHas('items', fn ($iq) => $iq->where('service_key', $this->selectedService));
-            });
+            if ($this->selectedService === 'custom_product') {
+                $query->whereHas('items', fn ($iq) => $iq->whereNotNull('catalog_product_id'));
+            } else {
+                $query->where(function ($q): void {
+                    $q->where('service_key', $this->selectedService)
+                        ->orWhereHas('items', fn ($iq) => $iq->where('service_key', $this->selectedService));
+                });
+            }
         }
 
         if ($this->selectedPrinterId !== null) {
@@ -964,6 +968,20 @@ new #[Title('Production Operations Hub')] class extends Component {
                         <flux:icon name="document-text" class="size-3.5" />
                         <span>Document Printing</span>
                     </button>
+                    <button
+                        wire:click="$set('selectedService', 'tarpaulin')"
+                        class="px-3.5 py-1.5 rounded-xl text-xs whitespace-nowrap transition-colors cursor-pointer inline-flex items-center gap-1.5 {{ $selectedService === 'tarpaulin' ? 'bg-purple-50 text-purple-700 border border-purple-200 dark:bg-purple-500/20 dark:text-purple-300 dark:border-purple-500/30 font-bold' : 'bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-800 font-bold' }}"
+                    >
+                        <flux:icon name="photo" class="size-3.5" />
+                        <span>Tarpaulin</span>
+                    </button>
+                    <button
+                        wire:click="$set('selectedService', 'custom_product')"
+                        class="px-3.5 py-1.5 rounded-xl text-xs whitespace-nowrap transition-colors cursor-pointer inline-flex items-center gap-1.5 {{ $selectedService === 'custom_product' ? 'bg-violet-50 text-violet-700 border border-violet-200 dark:bg-violet-500/20 dark:text-violet-300 dark:border-violet-500/30 font-bold' : 'bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-800 font-bold' }}"
+                    >
+                        <flux:icon name="squares-plus" class="size-3.5" />
+                        <span>Custom Products</span>
+                    </button>
                 </div>
 
                 <div class="flex items-center bg-slate-100 dark:bg-slate-950 p-0.5 rounded-xl border border-slate-200 dark:border-slate-800 shrink-0 self-end sm:self-auto">
@@ -1182,11 +1200,32 @@ new #[Title('Production Operations Hub')] class extends Component {
 
                                     <!-- Service Tag & Customer Name -->
                                     @php
-                                        $isDocPrinting = $order->service_key === 'document_printing' || ($item && $item->isDocumentPrinting());
+                                        $isTarpaulinCard = $order->service_key === 'tarpaulin' || ($item && $item->isTarpaulin());
+                                        $isCustomCard = $item && $item->isCustomProduct();
+                                        $isDocPrinting = ! $isTarpaulinCard && ! $isCustomCard && ($order->service_key === 'document_printing' || ($item && $item->isDocumentPrinting()));
                                     @endphp
                                     <div>
                                         <div class="flex items-center gap-1.5 flex-wrap">
-                                            @if ($isDocPrinting)
+                                            @if ($isTarpaulinCard)
+                                                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200 dark:bg-purple-500/15 dark:text-purple-300 dark:border-purple-500/30 inline-flex items-center gap-1">
+                                                    <flux:icon name="photo" class="size-3" />
+                                                    <span>Tarpaulin</span>
+                                                </span>
+                                                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                                                    {{ $item?->paper_size ?? 'Banner' }}
+                                                </span>
+                                                <span class="text-[10px] font-semibold text-slate-600 dark:text-slate-400 tabular-nums">
+                                                    x{{ $item?->copies_count ?? 1 }}
+                                                </span>
+                                            @elseif ($isCustomCard)
+                                                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-violet-50 text-violet-700 border border-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:border-violet-500/30 inline-flex items-center gap-1 truncate max-w-[160px]">
+                                                    <flux:icon name="squares-plus" class="size-3 shrink-0" />
+                                                    <span class="truncate">{{ $item->displayServiceTitle() }}</span>
+                                                </span>
+                                                <span class="text-[10px] font-semibold text-slate-600 dark:text-slate-400 tabular-nums">
+                                                    x{{ $item->copies_count }}
+                                                </span>
+                                            @elseif ($isDocPrinting)
                                                 <span class="px-2 py-0.5 rounded text-[10px] font-bold pq-badge-info inline-flex items-center gap-1">
                                                     <flux:icon name="document-text" class="size-3" />
                                                     <span>Doc Print</span>
@@ -1259,7 +1298,7 @@ new #[Title('Production Operations Hub')] class extends Component {
                                     </div>
 
                                     <!-- Physical Paper Intake Banner (For Thesis Cover-Only) -->
-                                    @if (! $isDocPrinting && $isCoverOnly)
+                                    @if (! $isDocPrinting && ! $isTarpaulinCard && ! $isCustomCard && $isCoverOnly)
                                         @if ($isPendingPaper)
                                             <div class="p-2 rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 space-y-1.5">
                                                 <p class="text-[10px] font-bold text-amber-800 dark:text-amber-400 flex items-center gap-1">
@@ -1283,7 +1322,21 @@ new #[Title('Production Operations Hub')] class extends Component {
                                     @endif
 
                                     <!-- Page Breakdown & Specs Badge -->
-                                    @if ($isDocPrinting)
+                                    @if ($isTarpaulinCard)
+                                        <div class="py-1.5 text-[11px] border-y border-slate-200 dark:border-slate-800 space-y-0.5">
+                                            <span class="font-bold text-purple-700 dark:text-purple-300 block">{{ $item?->specifications['material_name'] ?? 'Tarpaulin Roll' }}</span>
+                                            <span class="text-[10px] text-slate-600 dark:text-slate-400 tabular-nums">
+                                                {{ $item?->specifications['billable_sqft'] ?? '—' }} sq.ft. &bull; {{ $item?->specifications['eyelet_count_total'] ?? 0 }} eyelets
+                                            </span>
+                                        </div>
+                                    @elseif ($isCustomCard)
+                                        <div class="py-1.5 text-[11px] border-y border-slate-200 dark:border-slate-800 space-y-0.5">
+                                            <span class="font-bold text-violet-700 dark:text-violet-300 block truncate">{{ $item->specifications['category'] ?? 'Custom Product' }}</span>
+                                            <span class="text-[10px] text-slate-600 dark:text-slate-400 truncate block">
+                                                {{ implode(', ', $item->specifications['selected_option_labels'] ?? []) ?: 'Standard specs' }}
+                                            </span>
+                                        </div>
+                                    @elseif ($isDocPrinting)
                                         <div class="grid grid-cols-2 gap-1.5 py-1.5 text-[11px] border-y border-slate-200 dark:border-slate-800">
                                             <div>
                                                 <span class="text-slate-500 dark:text-slate-400 text-[10px] block">Pages (B/W + Col)</span>
@@ -1404,7 +1457,9 @@ new #[Title('Production Operations Hub')] class extends Component {
                                 @php
                                     $item = $order->items->first();
                                     $isCoverOnly = $item?->isCoverOnly() ?? false;
-                                    $isListDoc = $order->service_key === 'document_printing' || ($item && $item->isDocumentPrinting());
+                                    $isListTarp = $order->service_key === 'tarpaulin' || ($item && $item->isTarpaulin());
+                                    $isListCustom = $item && $item->isCustomProduct();
+                                    $isListDoc = ! $isListTarp && ! $isListCustom && ($order->service_key === 'document_printing' || ($item && $item->isDocumentPrinting()));
                                     $listExtraItems = max(0, $order->items->count() - 1);
                                 @endphp
                                 <tr wire:key="list-order-{{ $order->id }}" class="hover:bg-slate-50 dark:hover:bg-slate-900 transition-colors">
@@ -1430,7 +1485,12 @@ new #[Title('Production Operations Hub')] class extends Component {
                                     </td>
                                     <td class="p-4">
                                         <div class="flex items-center gap-1.5 flex-wrap">
-                                            @if ($isListDoc)
+                                            @if ($isListTarp)
+                                                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200 dark:bg-purple-500/15 dark:text-purple-300 dark:border-purple-500/30">Tarpaulin</span>
+                                                <span class="text-slate-600 dark:text-slate-400">{{ $item?->paper_size }}</span>
+                                            @elseif ($isListCustom)
+                                                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-violet-50 text-violet-700 border border-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:border-violet-500/30 truncate max-w-[180px]">{{ $item->displayServiceTitle() }}</span>
+                                            @elseif ($isListDoc)
                                                 <span class="px-2 py-0.5 rounded text-[10px] font-bold pq-badge-info">Doc Print</span>
                                                 <span class="text-slate-600 dark:text-slate-400">{{ $item?->paper_size ?? 'Letter' }} &middot; {{ $item?->getFinishingLabel() }}</span>
                                             @else
@@ -1445,7 +1505,13 @@ new #[Title('Production Operations Hub')] class extends Component {
                                         </div>
                                     </td>
                                     <td class="p-4 tabular-nums">
-                                        @if ($isListDoc)
+                                        @if ($isListTarp)
+                                            <p class="font-bold text-slate-800 dark:text-slate-200">{{ $item?->specifications['billable_sqft'] ?? 0 }} sq.ft. (x{{ $item?->copies_count ?? 1 }})</p>
+                                            <p class="text-[10px] text-purple-700 dark:text-purple-300 font-mono">{{ $item?->specifications['eyelet_count_total'] ?? 0 }} eyelets</p>
+                                        @elseif ($isListCustom)
+                                            <p class="font-bold text-slate-800 dark:text-slate-200">Qty: {{ $item->copies_count }}</p>
+                                            <p class="text-[10px] text-violet-700 dark:text-violet-300">{{ $item->specifications['category'] ?? 'Custom' }}</p>
+                                        @elseif ($isListDoc)
                                             <p class="font-bold text-slate-800 dark:text-slate-200">{{ $item?->total_pages_count ?? 0 }} pages (x{{ $item?->copies_count ?? 1 }})</p>
                                             <p class="text-[10px] text-sky-700 dark:text-blue-400 font-mono">{{ $item?->getPhysicalSheetsCount() }} sh ({{ $item?->isDuplex() ? 'Duplex' : 'Simplex' }})</p>
                                         @else
@@ -1728,7 +1794,7 @@ new #[Title('Production Operations Hub')] class extends Component {
                             <div wire:key="ticket-item-{{ $lineItem->id }}" class="pq-well p-4 space-y-3">
                                 <div class="flex flex-wrap items-center justify-between gap-2">
                                     <div class="flex flex-wrap items-center gap-2">
-                                        <span class="font-bold text-slate-900 dark:text-white">{{ $lineItem->isThesisBinding() ? 'Thesis Binding' : 'Document Printing' }} (x{{ $lineItem->copies_count }})</span>
+                                        <span class="font-bold text-slate-900 dark:text-white">{{ $lineItem->displayServiceTitle() }} (x{{ $lineItem->copies_count }})</span>
                                         <span class="px-2 py-0.5 rounded-full text-[10px] font-bold pq-badge-info">{{ $lineItem->stageLabel() }}</span>
                                         <span class="px-2 py-0.5 rounded text-[10px] font-bold {{ $lineItem->prepress_status === OrderItem::PREPRESS_APPROVED ? 'pq-badge-success' : ($lineItem->prepress_status === OrderItem::PREPRESS_REJECTED ? 'pq-badge-danger' : 'pq-badge-neutral') }}">
                                             Prepress: {{ ucfirst($lineItem->prepress_status) }}
@@ -1792,7 +1858,7 @@ new #[Title('Production Operations Hub')] class extends Component {
                                         <button type="button" wire:click="openPrintPreview({{ $lineItem->id }})" class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold cursor-pointer">
                                             Direct Print Preview
                                         </button>
-                                        @if ($lineItem->printer?->is_wide_format)
+                                        @if ($lineItem->printer?->is_wide_format || $lineItem->isTarpaulin())
                                             <a href="{{ route('orders.file', ['order' => $lineItem->order_id, 'kind' => 'document', 'item' => $lineItem->id]) }}" class="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-500/20 dark:text-indigo-300 dark:border-indigo-500/30 text-[11px] font-bold">
                                                 RIP Export
                                             </a>
