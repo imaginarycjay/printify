@@ -60,6 +60,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::livewire('catalog', 'pages::owner.catalog.index')->name('catalog.index');
         Route::livewire('catalog/{product}/edit', 'pages::owner.catalog.edit')->whereNumber('product')->name('catalog.edit');
         Route::livewire('tarpaulin', 'pages::owner.tarpaulin-printing')->name('tarpaulin');
+        Route::livewire('rush-id-photo', 'pages::owner.rush-id-photo')->name('rush-id-photo');
+        Route::livewire('rush-id/studio', 'pages::owner.rush-id-studio')->name('rush-id-studio');
         Route::livewire('thesis-binding', 'pages::owner.thesis-binding')->name('thesis-binding');
         Route::livewire('document-printing', 'pages::owner.document-printing')->name('document-printing');
         Route::get('reports/{type}', [PlatformController::class, 'report'])
@@ -71,6 +73,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::prefix('staff')->name('staff.')->middleware('role:production_staff')->group(function () {
         Route::livewire('dashboard', 'pages::staff.staff-dashboard')->name('dashboard');
         Route::livewire('production', 'pages::staff.staff-dashboard')->name('production-hub');
+        Route::livewire('rush-id-studio', 'pages::owner.rush-id-studio')->name('rush-id-studio');
     });
 
     // Customer Routes (Strictly Restricted to Customer)
@@ -81,6 +84,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('order/thesis-binding', fn () => redirect()->route('shops.index', ['service' => 'thesis_binding']))->name('order-thesis');
         Route::livewire('shops/{shop}/order/document', 'pages::customer.document-order-wizard')->whereNumber('shop')->name('shop.order-document');
         Route::livewire('shops/{shop}/order/tarpaulin', 'pages::customer.tarpaulin-order-wizard')->whereNumber('shop')->name('shop.order-tarpaulin');
+        Route::livewire('shops/{shop}/order/rush-id', 'pages::customer.rush-id-order-wizard')->whereNumber('shop')->name('shop.order-rush-id');
         Route::livewire('shops/{shop}/products/{product}', 'pages::customer.custom-product-order-wizard')->whereNumber(['shop', 'product'])->name('shop.order-product');
         Route::get('order/document-printing', fn () => redirect()->route('shops.index', ['service' => 'document_printing']))->name('order-document');
     });

@@ -1254,6 +1254,7 @@ new class extends Component {
                                 <option value="thesis_binding">Thesis Binding</option>
                                 <option value="document_printing">Document Printing</option>
                                 <option value="tarpaulin">Tarpaulin Printing</option>
+                                <option value="rush_id_photo">Rush ID &amp; Photo Printing</option>
                                 <option value="tshirt">T-Shirt Printing</option>
                             </select>
                         </div>

@@ -211,6 +211,14 @@ new #[Title('Product Catalog & Builder')] class extends Component
             <flux:icon name="photo" class="size-4 text-purple-600 dark:text-purple-400" />
             <span>Tarpaulin Module</span>
         </a>
+        <a
+            href="{{ route('owner.rush-id-photo') }}"
+            wire:navigate
+            class="hidden md:inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:border-blue-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-blue-400 transition-colors"
+        >
+            <flux:icon name="camera" class="size-4 text-emerald-600 dark:text-emerald-400" />
+            <span>Rush ID &amp; Photo</span>
+        </a>
         <button
             type="button"
             wire:click="openTemplateModal"
@@ -419,6 +427,7 @@ new #[Title('Product Catalog & Builder')] class extends Component
                 <a href="{{ route('owner.document-printing') }}" wire:navigate class="px-3 py-1.5 rounded-xl border border-slate-300 bg-white font-bold text-slate-700 hover:border-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">Document Printing</a>
                 <a href="{{ route('owner.thesis-binding') }}" wire:navigate class="px-3 py-1.5 rounded-xl border border-slate-300 bg-white font-bold text-slate-700 hover:border-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">Thesis Binding</a>
                 <a href="{{ route('owner.tarpaulin') }}" wire:navigate class="px-3 py-1.5 rounded-xl border border-slate-300 bg-white font-bold text-slate-700 hover:border-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">Tarpaulin Printing</a>
+                <a href="{{ route('owner.rush-id-photo') }}" wire:navigate class="px-3 py-1.5 rounded-xl border border-slate-300 bg-white font-bold text-slate-700 hover:border-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">Rush ID &amp; Photo</a>
             </div>
         </section>
     </main>

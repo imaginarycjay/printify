@@ -6,11 +6,13 @@ use App\Models\InventoryItem;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\PrintShop;
+use App\Models\RushIdPhotoConfig;
 use App\Models\TarpaulinConfig;
 use App\Models\User;
 use App\Services\CatalogProductPricingService;
 use App\Services\CounterPosService;
 use App\Services\OrderCheckoutService;
+use App\Services\RushIdPhotoPricingService;
 use App\Services\TarpaulinPricingService;
 use Flux\Flux;
 use Illuminate\Validation\ValidationException;
@@ -27,7 +29,28 @@ new #[Title('Walk-In Counter POS')] class extends Component
         $view->layout('layouts.app');
     }
 
-    public string $builder_mode = 'document_printing'; // document_printing, thesis_binding, tarpaulin, custom_product, retail_addon
+    public string $builder_mode = 'document_printing'; // document_printing, thesis_binding, tarpaulin, rush_id_photo, custom_product, retail_addon
+
+    // Rush ID & Photo POS builder inputs
+    public string $rid_order_mode = RushIdPhotoConfig::MODE_ID_PACKAGE;
+
+    public string $rid_package_key = 'pkg_a';
+
+    public string $rid_photo_size_key = 'size_4r';
+
+    public string $rid_sheet_size = '4R';
+
+    public string $rid_paper_finish = 'glossy';
+
+    public int $rid_copies = 1;
+
+    public string $rid_background_color = 'keep_original';
+
+    public bool $rid_needs_formal_attire = false;
+
+    public string $rid_nametag_text = '';
+
+    public bool $rid_include_softcopy = false;
 
     // Tarpaulin POS builder inputs
     public float $tarp_width_ft = 4.0;
@@ -133,6 +156,39 @@ new #[Title('Walk-In Counter POS')] class extends Component
     public float $completed_change_due = 0.0;
 
     public ?string $errorBanner = null;
+
+    public function mount(): void
+    {
+        $requestedMode = request()->query('mode');
+        if ($requestedMode === 'rush_id_photo') {
+            $this->builder_mode = 'rush_id_photo';
+            $ridMode = request()->query('rid_mode');
+            if (is_string($ridMode) && in_array($ridMode, [RushIdPhotoConfig::MODE_ID_PACKAGE, RushIdPhotoConfig::MODE_ID_CUSTOM_MIX, RushIdPhotoConfig::MODE_PHOTO_PRINT], true)) {
+                $this->rid_order_mode = $ridMode;
+            }
+            if (is_string(request()->query('rid_pkg')) && request()->query('rid_pkg') !== '') {
+                $this->rid_package_key = (string) request()->query('rid_pkg');
+            }
+            if (is_string(request()->query('rid_size')) && request()->query('rid_size') !== '') {
+                $this->rid_photo_size_key = (string) request()->query('rid_size');
+            }
+            if (is_string(request()->query('rid_sheet')) && in_array(strtoupper((string) request()->query('rid_sheet')), ['4R', 'A4'], true)) {
+                $this->rid_sheet_size = strtoupper((string) request()->query('rid_sheet'));
+            }
+            if (is_string(request()->query('rid_finish')) && request()->query('rid_finish') !== '') {
+                $this->rid_paper_finish = (string) request()->query('rid_finish');
+            }
+            if (is_numeric(request()->query('rid_copies'))) {
+                $this->rid_copies = max(1, (int) request()->query('rid_copies'));
+            }
+            if (is_string(request()->query('rid_bg')) && request()->query('rid_bg') !== '') {
+                $this->rid_background_color = (string) request()->query('rid_bg');
+            }
+            if (is_string(request()->query('rid_nametag'))) {
+                $this->rid_nametag_text = trim((string) request()->query('rid_nametag'));
+            }
+        }
+    }
 
     public function getShopProperty(): ?PrintShop
     {
@@ -282,6 +338,48 @@ new #[Title('Walk-In Counter POS')] class extends Component
 
         $this->cart[] = array_merge($payload, [
             'label' => "Tarpaulin {$pricing['width_ft']}x{$pricing['height_ft']}ft ({$pricing['material_name']}, {$pricing['copies_count']}x)",
+            'total_price' => $pricing['total_price'],
+            'rush_fee' => $pricing['rush_fee'],
+        ]);
+
+        $this->syncSuggestedTendered();
+    }
+
+    public function addRushIdPhotoToCart(RushIdPhotoPricingService $pricingService): void
+    {
+        $shop = $this->shop;
+        if (! $shop) {
+            return;
+        }
+
+        $this->errorBanner = null;
+        $payload = [
+            'service_key' => 'rush_id_photo',
+            'order_mode' => $this->rid_order_mode,
+            'package_key' => $this->rid_package_key,
+            'photo_size_key' => $this->rid_photo_size_key,
+            'sheet_size' => $this->rid_sheet_size,
+            'paper_finish' => $this->rid_paper_finish,
+            'copies_count' => max(1, $this->rid_copies),
+            'background_color' => $this->rid_background_color,
+            'needs_bg_removal' => $this->rid_background_color !== 'keep_original',
+            'needs_formal_attire' => $this->rid_needs_formal_attire,
+            'include_nametag' => trim($this->rid_nametag_text) !== '',
+            'nametag_text' => trim($this->rid_nametag_text),
+            'include_softcopy' => $this->rid_include_softcopy,
+            'include_cutting' => true,
+        ];
+
+        try {
+            $pricing = $pricingService->calculate($shop, $payload);
+        } catch (ValidationException $e) {
+            $this->errorBanner = (string) collect($e->errors())->flatten()->first();
+
+            return;
+        }
+
+        $this->cart[] = array_merge($payload, [
+            'label' => "{$pricing['display_label']} ({$pricing['sheets_required']}x {$pricing['sheet_size']} {$pricing['paper_finish_name']})",
             'total_price' => $pricing['total_price'],
             'rush_fee' => $pricing['rush_fee'],
         ]);
@@ -493,6 +591,17 @@ new #[Title('Walk-In Counter POS')] class extends Component
         $tarpaulinConfig = TarpaulinConfig::where('print_shop_id', $shop->id)->first();
         $tarpaulinMaterials = $tarpaulinConfig ? $tarpaulinConfig->resolvedMaterials() : TarpaulinConfig::defaultMaterials();
 
+        $rushIdConfig = RushIdPhotoConfig::where('print_shop_id', $shop->id)->first();
+        $rushIdPackages = array_values(array_filter(
+            $rushIdConfig ? $rushIdConfig->resolvedIdPackages() : RushIdPhotoConfig::defaultIdPackages(),
+            static fn (array $p): bool => (bool) $p['is_active']
+        ));
+        $rushIdPhotoSizes = array_values(array_filter(
+            $rushIdConfig ? $rushIdConfig->resolvedPhotoSizes() : RushIdPhotoConfig::defaultPhotoSizes(),
+            static fn (array $s): bool => (bool) $s['is_active']
+        ));
+        $rushIdFinishes = $rushIdConfig ? $rushIdConfig->resolvedPaperFinishes() : RushIdPhotoConfig::defaultPaperFinishes();
+
         $shopCustomerIds = Order::where('print_shop_id', $shop->id)
             ->where('customer_id', '!=', $shop->user_id)
             ->distinct()
@@ -571,6 +680,10 @@ new #[Title('Walk-In Counter POS')] class extends Component
                     <button type="button" wire:click="$set('builder_mode', 'tarpaulin')" class="px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5 {{ $builder_mode === 'tarpaulin' ? 'bg-purple-600 text-white' : 'bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800' }}">
                         <flux:icon name="photo" class="size-4" />
                         <span>Tarpaulin</span>
+                    </button>
+                    <button type="button" wire:click="$set('builder_mode', 'rush_id_photo')" class="px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5 {{ $builder_mode === 'rush_id_photo' ? 'bg-teal-600 text-white' : 'bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800' }}">
+                        <flux:icon name="camera" class="size-4" />
+                        <span>Rush ID &amp; Photo</span>
                     </button>
                     <button type="button" wire:click="$set('builder_mode', 'custom_product')" class="px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5 {{ $builder_mode === 'custom_product' ? 'bg-violet-600 text-white' : 'bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800' }}">
                         <flux:icon name="squares-plus" class="size-4" />
@@ -760,6 +873,89 @@ new #[Title('Walk-In Counter POS')] class extends Component
                             <button type="button" wire:click="addTarpaulinToCart" class="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
                                 <flux:icon name="plus" class="size-4" />
                                 <span>Add Tarpaulin to Counter Cart</span>
+                            </button>
+                        </div>
+                    </div>
+                @elseif ($builder_mode === 'rush_id_photo')
+                    <div class="space-y-4">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-1.5">
+                                <button type="button" wire:click="$set('rid_order_mode', 'rush_id_package')" class="px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer {{ $rid_order_mode === 'rush_id_package' ? 'bg-teal-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300' }}">ID Packages</button>
+                                <button type="button" wire:click="$set('rid_order_mode', 'photo_print')" class="px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer {{ $rid_order_mode === 'photo_print' ? 'bg-teal-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300' }}">Photo Prints</button>
+                            </div>
+                            <a href="{{ route('owner.rush-id-studio') }}" wire:navigate class="text-xs font-bold text-teal-700 dark:text-teal-400 hover:underline inline-flex items-center gap-1">
+                                <flux:icon name="viewfinder-circle" class="size-3.5" />
+                                <span>Open 300 DPI Layout Studio</span>
+                            </a>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            @if ($rid_order_mode === 'rush_id_package')
+                                <div class="sm:col-span-2 space-y-1">
+                                    <label class="text-xs font-bold text-slate-700 dark:text-slate-300">Rush ID Package</label>
+                                    <select wire:model.live="rid_package_key" class="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-xs font-semibold">
+                                        @foreach ($rushIdPackages as $rPkg)
+                                            <option value="{{ $rPkg['key'] }}">{{ $rPkg['name'] }} — {{ $rPkg['subtitle'] }} (₱{{ number_format((float) $rPkg['price'], 2) }})</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                            @else
+                                <div class="sm:col-span-2 space-y-1">
+                                    <label class="text-xs font-bold text-slate-700 dark:text-slate-300">Photo Size</label>
+                                    <select wire:model.live="rid_photo_size_key" class="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-xs font-semibold">
+                                        @foreach ($rushIdPhotoSizes as $rSz)
+                                            <option value="{{ $rSz['key'] }}">{{ $rSz['name'] }} (₱{{ number_format((float) $rSz['price'], 2) }}/pc)</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                            @endif
+
+                            <div class="space-y-1">
+                                <label class="text-xs font-bold text-slate-700 dark:text-slate-300">{{ $rid_order_mode === 'photo_print' ? 'Prints (pcs)' : 'Sets' }}</label>
+                                <input wire:model.live="rid_copies" type="number" min="1" class="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-xs tabular-nums font-bold" />
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div class="space-y-1">
+                                <label class="text-xs font-bold text-slate-700 dark:text-slate-300">Photo Paper Finish</label>
+                                <select wire:model.live="rid_paper_finish" class="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-xs font-semibold">
+                                    @foreach ($rushIdFinishes as $rFin)
+                                        <option value="{{ $rFin['key'] }}">{{ $rFin['name'] }} ({{ $rFin['gsm'] }}gsm{{ (float) $rFin['surcharge_per_sheet'] > 0 ? ', +₱'.number_format((float) $rFin['surcharge_per_sheet'], 2).'/sheet' : '' }})</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            @if ($rid_order_mode !== 'photo_print')
+                                <div class="space-y-1">
+                                    <label class="text-xs font-bold text-slate-700 dark:text-slate-300">Background Edit</label>
+                                    <select wire:model.live="rid_background_color" class="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-xs font-semibold">
+                                        <option value="keep_original">Keep Original (₱0)</option>
+                                        <option value="white">Change to White</option>
+                                        <option value="royal_blue">Change to Royal Blue</option>
+                                        <option value="red">Change to Red</option>
+                                    </select>
+                                </div>
+                            @endif
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-4 text-xs">
+                            @if ($rid_order_mode !== 'photo_print')
+                                <label class="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                                    <input type="checkbox" wire:model.live="rid_needs_formal_attire" class="rounded border-slate-300 text-teal-600" />
+                                    <span>Formal Attire Edit</span>
+                                </label>
+                                <input type="text" wire:model.live="rid_nametag_text" placeholder="Optional Nametag (PRC/School)" maxlength="40" class="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-xs uppercase font-semibold w-56" />
+                            @endif
+                            <label class="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                                <input type="checkbox" wire:model.live="rid_include_softcopy" class="rounded border-slate-300 text-teal-600" />
+                                <span>Include Softcopy</span>
+                            </label>
+                        </div>
+
+                        <div class="flex justify-end">
+                            <button type="button" wire:click="addRushIdPhotoToCart" class="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
+                                <flux:icon name="plus" class="size-4" />
+                                <span>Add Rush ID / Photo to Counter Cart</span>
                             </button>
                         </div>
                     </div>

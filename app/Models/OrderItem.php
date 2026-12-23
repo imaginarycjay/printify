@@ -182,6 +182,14 @@ class OrderItem extends Model
     }
 
     /**
+     * Check if this item belongs to rush ID & photo printing service.
+     */
+    public function isRushIdPhoto(): bool
+    {
+        return $this->resolvedServiceKey() === 'rush_id_photo';
+    }
+
+    /**
      * Check if this item is a custom catalog product built with the Product Builder.
      */
     public function isCustomProduct(): bool
@@ -203,6 +211,14 @@ class OrderItem extends Model
                 : ($this->catalogProductVariant instanceof CatalogProductVariant ? $this->catalogProductVariant->name : null);
 
             return $variantName ? "{$productName} - {$variantName}" : $productName;
+        }
+
+        if ($this->isRushIdPhoto()) {
+            $label = is_string($this->specifications['display_label'] ?? null)
+                ? $this->specifications['display_label']
+                : null;
+
+            return $label ? "Rush ID & Photo - {$label}" : 'Rush ID & Photo Printing';
         }
 
         if ($this->isTarpaulin()) {

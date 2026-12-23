@@ -15,7 +15,7 @@
 
 <header {{ $attributes->class(['w-full pq-topbar sticky top-0 z-30']) }}>
     <div class="{{ $fullWidth ? 'w-full px-4 sm:px-8' : $maxWidth.' mx-auto px-4 sm:px-6' }} flex flex-wrap items-center justify-between gap-3 py-3.5">
-        <div class="flex min-w-0 items-center gap-3">
+        <div class="flex min-w-0 max-w-full flex-wrap items-center gap-3">
             @if ($backUrl)
                 <x-app-back-link :href="$backUrl" :label="$backLabel" :navigate="$backNavigate" />
             @elseif ($showBrandLogo)
@@ -45,7 +45,7 @@
             </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0">
+        <div class="flex flex-wrap items-center gap-2 sm:gap-2.5 max-w-full">
             {{ $slot }}
         </div>
     </div>

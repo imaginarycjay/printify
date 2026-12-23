@@ -336,6 +336,16 @@ class PrintShop extends Model
     }
 
     /**
+     * Get the rush ID & photo printing configuration for this print shop.
+     *
+     * @return HasOne<RushIdPhotoConfig, $this>
+     */
+    public function rushIdPhotoConfig(): HasOne
+    {
+        return $this->hasOne(RushIdPhotoConfig::class);
+    }
+
+    /**
      * Check if the shop has an active service by key.
      */
     public function hasService(string $serviceKey): bool
