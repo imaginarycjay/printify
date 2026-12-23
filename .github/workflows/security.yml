@@ -1,0 +1,147 @@
+name: security
+
+on:
+  push:
+    branches:
+      - main
+      - '**'
+  pull_request:
+    branches:
+      - main
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  workflow-security:
+    name: Audit GitHub Actions Workflows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Lint workflow syntax and shell scripts (actionlint)
+        uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816 # v2.3.0
+
+      - name: Audit workflow security posture (zizmor)
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          inputs: .github/workflows
+          persona: regular
+          advanced-security: false
+          annotations: true
+
+  secret-scan:
+    name: Secret & Hygiene Scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Scan for leaked secrets (Gitleaks)
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run repository security hygiene checks
+        run: bash scripts/security-check.sh --skip-dep-audit
+
+  dependency-audit:
+    name: Dependency Vulnerability Audit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Dependency Review (Pull Requests)
+        if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+
+      - name: Setup PHP 8.5
+        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
+        with:
+          php-version: '8.5'
+          tools: composer:v2
+          coverage: none
+
+      - name: Setup Node 22
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22'
+
+      - name: Audit Composer locked packages
+        run: |
+          echo "### Composer Dependency Security Audit" >> "$GITHUB_STEP_SUMMARY"
+          composer audit --locked --format=plain | tee /tmp/composer-audit.txt
+          echo '```text' >> "$GITHUB_STEP_SUMMARY"
+          head -n 60 /tmp/composer-audit.txt >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Audit NPM production dependencies (advisory for pinned pdfjs-dist v3)
+        continue-on-error: true
+        run: |
+          echo "### NPM Dependency Security Audit" >> "$GITHUB_STEP_SUMMARY"
+          npm audit --omit=dev --audit-level=high | tee /tmp/npm-audit.txt
+          echo '```text' >> "$GITHUB_STEP_SUMMARY"
+          head -n 60 /tmp/npm-audit.txt >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+  laravel-security-gate:
+    name: Static Security & Tenant Isolation Gate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP 8.5
+        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
+        with:
+          php-version: '8.5'
+          tools: composer:v2
+          coverage: none
+
+      - name: Setup Node 22
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22'
+
+      - name: Setup Application
+        run: composer setup
+
+      - name: Static analysis (PHPStan Level 7)
+        run: composer types:check
+
+      - name: Run RBAC, Tenant Isolation & Security Test Suite
+        run: >
+          php artisan test --compact
+          tests/Feature/RoleBasedAccessControlTest.php
+          tests/Feature/TenantPlatformTest.php
+          tests/Feature/DirectPrintBridgeTest.php
+          tests/Feature/PublicOrderTrackingAndQrReceiptTest.php
+          tests/Feature/WorkspaceSidebarAndMessagingTest.php
+          tests/Feature/StorageTelemetryAndQuotaTest.php
