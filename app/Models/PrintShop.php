@@ -316,6 +316,26 @@ class PrintShop extends Model
     }
 
     /**
+     * Get the custom catalog products for this print shop.
+     *
+     * @return HasMany<CatalogProduct, $this>
+     */
+    public function catalogProducts(): HasMany
+    {
+        return $this->hasMany(CatalogProduct::class)->orderBy('sort_order')->orderBy('id');
+    }
+
+    /**
+     * Get the tarpaulin & wide-format configuration for this print shop.
+     *
+     * @return HasOne<TarpaulinConfig, $this>
+     */
+    public function tarpaulinConfig(): HasOne
+    {
+        return $this->hasOne(TarpaulinConfig::class);
+    }
+
+    /**
      * Check if the shop has an active service by key.
      */
     public function hasService(string $serviceKey): bool

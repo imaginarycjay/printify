@@ -12,6 +12,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int $id
  * @property int $order_id
  * @property string|null $service_key
+ * @property int|null $catalog_product_id
+ * @property int|null $catalog_product_variant_id
  * @property int|null $printer_id
  * @property int|null $assigned_staff_id
  * @property string $binding_type
@@ -48,6 +50,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable([
     'order_id',
     'service_key',
+    'catalog_product_id',
+    'catalog_product_variant_id',
     'printer_id',
     'assigned_staff_id',
     'binding_type',
@@ -113,6 +117,8 @@ class OrderItem extends Model
     protected function casts(): array
     {
         return [
+            'catalog_product_id' => 'integer',
+            'catalog_product_variant_id' => 'integer',
             'printer_id' => 'integer',
             'assigned_staff_id' => 'integer',
             'is_paper_received' => 'boolean',
@@ -165,6 +171,65 @@ class OrderItem extends Model
     public function isThesisBinding(): bool
     {
         return $this->resolvedServiceKey() === 'thesis_binding';
+    }
+
+    /**
+     * Check if this item belongs to tarpaulin & large-format printing service.
+     */
+    public function isTarpaulin(): bool
+    {
+        return $this->resolvedServiceKey() === 'tarpaulin';
+    }
+
+    /**
+     * Check if this item is a custom catalog product built with the Product Builder.
+     */
+    public function isCustomProduct(): bool
+    {
+        return $this->catalog_product_id !== null || $this->resolvedServiceKey() === 'custom_product';
+    }
+
+    /**
+     * Human-readable service or product title for queues, tickets, and receipts.
+     */
+    public function displayServiceTitle(): string
+    {
+        if ($this->isCustomProduct()) {
+            $productName = is_string($this->specifications['product_name'] ?? null)
+                ? $this->specifications['product_name']
+                : ($this->catalogProduct?->name ?? 'Custom Print Product');
+            $variantName = is_string($this->specifications['variant_name'] ?? null)
+                ? $this->specifications['variant_name']
+                : ($this->catalogProductVariant?->name ?? null);
+
+            return $variantName ? "{$productName} - {$variantName}" : $productName;
+        }
+
+        if ($this->isTarpaulin()) {
+            return 'Tarpaulin Printing';
+        }
+
+        if ($this->isDocumentPrinting()) {
+            return 'Document Printing';
+        }
+
+        return 'Thesis Binding';
+    }
+
+    /**
+     * @return BelongsTo<CatalogProduct, $this>
+     */
+    public function catalogProduct(): BelongsTo
+    {
+        return $this->belongsTo(CatalogProduct::class);
+    }
+
+    /**
+     * @return BelongsTo<CatalogProductVariant, $this>
+     */
+    public function catalogProductVariant(): BelongsTo
+    {
+        return $this->belongsTo(CatalogProductVariant::class);
     }
 
     /**

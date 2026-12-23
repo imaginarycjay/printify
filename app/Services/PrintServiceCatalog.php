@@ -39,6 +39,15 @@ class PrintServiceCatalog
                 'badge_color' => 'bg-slate-100 text-slate-800 border-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700',
                 'is_preinstalled' => true,
             ],
+            'product_catalog' => [
+                'key' => 'product_catalog',
+                'name' => 'Product Catalog & Builder',
+                'description' => 'Create custom products from 10 PH print shop templates with variants, options, area formulas, and composite BOM',
+                'icon' => 'squares-plus',
+                'gradient' => 'bg-violet-600',
+                'badge_color' => 'bg-violet-50 text-violet-800 border-violet-200 dark:bg-violet-950/60 dark:text-violet-300 dark:border-violet-800',
+                'is_preinstalled' => true,
+            ],
             'thesis_binding' => [
                 'key' => 'thesis_binding',
                 'name' => 'Hardbound / Softbound Thesis Binding',
@@ -113,7 +122,17 @@ class PrintServiceCatalog
      */
     public static function preinstalledKeys(): array
     {
-        return ['analytics_hub', 'inventory_hub', 'production_hub'];
+        return ['analytics_hub', 'inventory_hub', 'production_hub', 'product_catalog'];
+    }
+
+    /**
+     * Keys of Tier 2 App Store services backed by starter templates in the Product Catalog Builder.
+     *
+     * @return array<int, string>
+     */
+    public static function tier2TemplateKeys(): array
+    {
+        return ['pvc_id', 'sticker', 'tshirt', 'mug', 'trophy'];
     }
 
     /**

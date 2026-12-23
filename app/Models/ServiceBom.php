@@ -38,6 +38,8 @@ class ServiceBom extends Model
 
     public const USAGE_PER_SHEET = 'per_sheet';
 
+    public const USAGE_PER_AREA = 'per_area';
+
     public const USAGE_FIXED = 'fixed';
 
     /**
