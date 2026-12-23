@@ -190,6 +190,8 @@ class Navigation
         $trackHref = Route::has('orders.track') ? route('orders.track') : route('shops.index');
 
         if ($user->hasRole(User::ROLE_ADMIN)) {
+            $pendingShopsCount = PrintShop::where('approval_status', PrintShop::STATUS_PENDING)->count();
+
             return [
                 [
                     'heading' => 'Governance',
@@ -199,12 +201,26 @@ class Navigation
                             'href' => route('admin.shops'),
                             'icon' => 'shield-check',
                             'current' => $routeName === 'admin.shops',
-                            'badge' => null,
+                            'badge' => $pendingShopsCount > 0 ? $pendingShopsCount : null,
                         ],
                         [
                             'label' => 'Storage & Quotas',
                             'href' => route('admin.shops').'#storage-health',
                             'icon' => 'server-stack',
+                            'current' => false,
+                            'badge' => null,
+                        ],
+                        [
+                            'label' => 'Retention Policy',
+                            'href' => route('admin.shops').'#retention-policy',
+                            'icon' => 'adjustments-horizontal',
+                            'current' => false,
+                            'badge' => null,
+                        ],
+                        [
+                            'label' => 'Audit Log',
+                            'href' => route('admin.shops').'#audit-log',
+                            'icon' => 'clipboard-document-list',
                             'current' => false,
                             'badge' => null,
                         ],

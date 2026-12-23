@@ -150,6 +150,14 @@ class Order extends Model
     public const SOURCE_WALK_IN_POS = 'walk_in_pos';
 
     /**
+     * Determine whether this order originated from the Walk-In Counter POS.
+     */
+    public function isWalkInPos(): bool
+    {
+        return $this->order_source === self::SOURCE_WALK_IN_POS;
+    }
+
+    /**
      * Resolve the human-readable customer label for online or walk-in counter orders.
      */
     public function displayCustomerName(): string
