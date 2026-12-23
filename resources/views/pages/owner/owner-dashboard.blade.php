@@ -429,6 +429,7 @@ new class extends Component
                             'production_hub' => route('owner.production-hub'),
                             'product_catalog' => route('owner.catalog.index'),
                             'tarpaulin' => route('owner.tarpaulin'),
+                            'rush_id_photo' => route('owner.rush-id-photo'),
                             'thesis_binding' => route('owner.thesis-binding'),
                             'document_printing' => route('owner.document-printing'),
                             default => $seededProductId ? route('owner.catalog.edit', $seededProductId) : route('owner.catalog.index'),

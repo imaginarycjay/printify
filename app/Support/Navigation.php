@@ -343,6 +343,13 @@ class Navigation
                             'badge' => null,
                         ],
                         [
+                            'label' => 'Rush ID & Photo',
+                            'href' => route('owner.rush-id-photo'),
+                            'icon' => 'camera',
+                            'current' => in_array($routeName, ['owner.rush-id-photo', 'owner.rush-id-studio'], true),
+                            'badge' => null,
+                        ],
+                        [
                             'label' => 'Document Printing',
                             'href' => route('owner.document-printing'),
                             'icon' => 'document-text',
@@ -378,6 +385,13 @@ class Navigation
                             'href' => route('staff.dashboard'),
                             'icon' => 'printer',
                             'current' => in_array($routeName, ['staff.dashboard', 'staff.production-hub'], true),
+                            'badge' => null,
+                        ],
+                        [
+                            'label' => 'Rush ID Studio',
+                            'href' => route('staff.rush-id-studio'),
+                            'icon' => 'camera',
+                            'current' => $routeName === 'staff.rush-id-studio',
                             'badge' => null,
                         ],
                         [
@@ -543,6 +557,27 @@ class Navigation
             ];
         }
 
+        if ($routeName === 'owner.rush-id-studio') {
+            return [
+                'url' => route('owner.rush-id-photo'),
+                'label' => 'Rush ID & Photo',
+                'breadcrumbs' => [
+                    ['label' => 'App Launcher', 'url' => route('owner.dashboard')],
+                    ['label' => 'Rush ID & Photo', 'url' => route('owner.rush-id-photo')],
+                ],
+            ];
+        }
+
+        if ($routeName === 'staff.rush-id-studio') {
+            return [
+                'url' => route('staff.dashboard'),
+                'label' => 'Production Queue',
+                'breadcrumbs' => [
+                    ['label' => 'Production Queue', 'url' => route('staff.dashboard')],
+                ],
+            ];
+        }
+
         if (in_array($routeName, [
             'owner.platform',
             'owner.orders',
@@ -553,6 +588,7 @@ class Navigation
             'owner.inventory-hub',
             'owner.catalog.index',
             'owner.tarpaulin',
+            'owner.rush-id-photo',
             'owner.thesis-binding',
             'owner.document-printing',
         ], true)) {
@@ -627,6 +663,7 @@ class Navigation
             'customer.shop.order-document',
             'customer.shop.order-thesis',
             'customer.shop.order-tarpaulin',
+            'customer.shop.order-rush-id',
             'customer.shop.order-product',
         ], true)) {
             $shop = $context['shop'] ?? null;

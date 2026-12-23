@@ -72,6 +72,14 @@ class PrintServiceCatalog
                 'gradient' => 'bg-purple-600',
                 'badge_color' => 'bg-purple-50 text-purple-800 border-purple-200 dark:bg-purple-950/60 dark:text-purple-300 dark:border-purple-800',
             ],
+            'rush_id_photo' => [
+                'key' => 'rush_id_photo',
+                'name' => 'Rush ID & Photo Printing',
+                'description' => '1x1, 2x2 & Passport gang-sheet ID packages, 3R–A4 photo prints, and built-in 300 DPI layout studio',
+                'icon' => 'camera',
+                'gradient' => 'bg-emerald-600',
+                'badge_color' => 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800',
+            ],
             'tshirt' => [
                 'key' => 'tshirt',
                 'name' => 'T-Shirt Printing',

@@ -976,6 +976,13 @@ new #[Title('Production Operations Hub')] class extends Component {
                         <span>Tarpaulin</span>
                     </button>
                     <button
+                        wire:click="$set('selectedService', 'rush_id_photo')"
+                        class="px-3.5 py-1.5 rounded-xl text-xs whitespace-nowrap transition-colors cursor-pointer inline-flex items-center gap-1.5 {{ $selectedService === 'rush_id_photo' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/30 font-bold' : 'bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-800 font-bold' }}"
+                    >
+                        <flux:icon name="camera" class="size-3.5" />
+                        <span>Rush ID &amp; Photo</span>
+                    </button>
+                    <button
                         wire:click="$set('selectedService', 'custom_product')"
                         class="px-3.5 py-1.5 rounded-xl text-xs whitespace-nowrap transition-colors cursor-pointer inline-flex items-center gap-1.5 {{ $selectedService === 'custom_product' ? 'bg-violet-50 text-violet-700 border border-violet-200 dark:bg-violet-500/20 dark:text-violet-300 dark:border-violet-500/30 font-bold' : 'bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-800 font-bold' }}"
                     >
@@ -1201,8 +1208,9 @@ new #[Title('Production Operations Hub')] class extends Component {
                                     <!-- Service Tag & Customer Name -->
                                     @php
                                         $isTarpaulinCard = $order->service_key === 'tarpaulin' || ($item && $item->isTarpaulin());
+                                        $isRushIdCard = $order->service_key === 'rush_id_photo' || ($item && $item->isRushIdPhoto());
                                         $isCustomCard = $item && $item->isCustomProduct();
-                                        $isDocPrinting = ! $isTarpaulinCard && ! $isCustomCard && ($order->service_key === 'document_printing' || ($item && $item->isDocumentPrinting()));
+                                        $isDocPrinting = ! $isTarpaulinCard && ! $isRushIdCard && ! $isCustomCard && ($order->service_key === 'document_printing' || ($item && $item->isDocumentPrinting()));
                                     @endphp
                                     <div>
                                         <div class="flex items-center gap-1.5 flex-wrap">
@@ -1217,6 +1225,20 @@ new #[Title('Production Operations Hub')] class extends Component {
                                                 <span class="text-[10px] font-semibold text-slate-600 dark:text-slate-400 tabular-nums">
                                                     x{{ $item?->copies_count ?? 1 }}
                                                 </span>
+                                            @elseif ($isRushIdCard)
+                                                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30 inline-flex items-center gap-1">
+                                                    <flux:icon name="camera" class="size-3" />
+                                                    <span>Rush ID / Photo</span>
+                                                </span>
+                                                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                                                    {{ $item?->specifications['sheet_size'] ?? '4R' }} &times;{{ $item?->specifications['sheets_required'] ?? 1 }}
+                                                </span>
+                                                @if (! empty($item?->specifications['needs_formal_attire']))
+                                                    <span class="px-1.5 py-0.5 rounded text-[10px] font-bold pq-badge-warning">Attire Edit</span>
+                                                @endif
+                                                @if (! empty($item?->specifications['needs_bg_removal']))
+                                                    <span class="px-1.5 py-0.5 rounded text-[10px] font-bold pq-badge-info">Bg: {{ $item?->specifications['background_label'] ?? 'Edit' }}</span>
+                                                @endif
                                             @elseif ($isCustomCard)
                                                 <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-violet-50 text-violet-700 border border-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:border-violet-500/30 inline-flex items-center gap-1 truncate max-w-[160px]">
                                                     <flux:icon name="squares-plus" class="size-3 shrink-0" />
@@ -1458,8 +1480,9 @@ new #[Title('Production Operations Hub')] class extends Component {
                                     $item = $order->items->first();
                                     $isCoverOnly = $item?->isCoverOnly() ?? false;
                                     $isListTarp = $order->service_key === 'tarpaulin' || ($item && $item->isTarpaulin());
+                                    $isListRushId = $order->service_key === 'rush_id_photo' || ($item && $item->isRushIdPhoto());
                                     $isListCustom = $item && $item->isCustomProduct();
-                                    $isListDoc = ! $isListTarp && ! $isListCustom && ($order->service_key === 'document_printing' || ($item && $item->isDocumentPrinting()));
+                                    $isListDoc = ! $isListTarp && ! $isListRushId && ! $isListCustom && ($order->service_key === 'document_printing' || ($item && $item->isDocumentPrinting()));
                                     $listExtraItems = max(0, $order->items->count() - 1);
                                 @endphp
                                 <tr wire:key="list-order-{{ $order->id }}" class="hover:bg-slate-50 dark:hover:bg-slate-900 transition-colors">
@@ -1488,6 +1511,9 @@ new #[Title('Production Operations Hub')] class extends Component {
                                             @if ($isListTarp)
                                                 <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200 dark:bg-purple-500/15 dark:text-purple-300 dark:border-purple-500/30">Tarpaulin</span>
                                                 <span class="text-slate-600 dark:text-slate-400">{{ $item?->paper_size }}</span>
+                                            @elseif ($isListRushId)
+                                                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30">Rush ID / Photo</span>
+                                                <span class="text-slate-600 dark:text-slate-400">{{ $item?->specifications['display_label'] ?? $item?->paper_size }}</span>
                                             @elseif ($isListCustom)
                                                 <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-violet-50 text-violet-700 border border-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:border-violet-500/30 truncate max-w-[180px]">{{ $item->displayServiceTitle() }}</span>
                                             @elseif ($isListDoc)
@@ -1508,6 +1534,9 @@ new #[Title('Production Operations Hub')] class extends Component {
                                         @if ($isListTarp)
                                             <p class="font-bold text-slate-800 dark:text-slate-200">{{ $item?->specifications['billable_sqft'] ?? 0 }} sq.ft. (x{{ $item?->copies_count ?? 1 }})</p>
                                             <p class="text-[10px] text-purple-700 dark:text-purple-300 font-mono">{{ $item?->specifications['eyelet_count_total'] ?? 0 }} eyelets</p>
+                                        @elseif ($isListRushId)
+                                            <p class="font-bold text-slate-800 dark:text-slate-200">{{ $item?->specifications['sheets_required'] ?? 1 }} &times; {{ $item?->specifications['sheet_size'] ?? '4R' }} ({{ $item?->specifications['total_pieces'] ?? 0 }} pcs)</p>
+                                            <p class="text-[10px] text-emerald-700 dark:text-emerald-300 font-mono">{{ $item?->specifications['paper_finish_name'] ?? 'Glossy RC' }}</p>
                                         @elseif ($isListCustom)
                                             <p class="font-bold text-slate-800 dark:text-slate-200">Qty: {{ $item->copies_count }}</p>
                                             <p class="text-[10px] text-violet-700 dark:text-violet-300">{{ $item->specifications['category'] ?? 'Custom' }}</p>
@@ -1812,6 +1841,25 @@ new #[Title('Production Operations Hub')] class extends Component {
                                     <span class="font-mono font-bold text-slate-800 dark:text-slate-200 tabular-nums">₱{{ number_format((float) $lineItem->total_price, 2) }}</span>
                                 </div>
 
+                                @if ($lineItem->isRushIdPhoto() && is_array($lineItem->specifications))
+                                    <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
+                                        <span class="pq-badge-neutral">{{ $lineItem->specifications['sheets_required'] ?? 1 }} &times; {{ $lineItem->specifications['sheet_size'] ?? '4R' }} {{ $lineItem->specifications['paper_finish_name'] ?? 'Glossy' }}</span>
+                                        <span class="pq-badge-neutral">{{ $lineItem->specifications['total_pieces'] ?? 0 }} pcs</span>
+                                        @if (! empty($lineItem->specifications['needs_bg_removal']))
+                                            <span class="pq-badge-info">Studio Edit · Bg: {{ $lineItem->specifications['background_label'] ?? 'Custom' }}</span>
+                                        @endif
+                                        @if (! empty($lineItem->specifications['needs_formal_attire']))
+                                            <span class="pq-badge-warning">Formal Attire: {{ $lineItem->specifications['attire_label'] ?? 'Required' }}</span>
+                                        @endif
+                                        @if (! empty($lineItem->specifications['nametag_text']))
+                                            <span class="pq-badge-info">Nametag: {{ $lineItem->specifications['nametag_text'] }}</span>
+                                        @endif
+                                        @if (! empty($lineItem->specifications['include_softcopy']))
+                                            <span class="pq-badge-success">300 DPI Softcopy</span>
+                                        @endif
+                                    </div>
+                                @endif
+
                                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                     <div>
                                         <label class="block text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase mb-1">Assigned Printer</label>
@@ -1863,6 +1911,16 @@ new #[Title('Production Operations Hub')] class extends Component {
                                                 RIP Export
                                             </a>
                                         @endif
+                                        @if ($lineItem->isRushIdPhoto())
+                                            <a href="{{ route('orders.file', ['order' => $lineItem->order_id, 'kind' => 'document', 'item' => $lineItem->id]) }}" class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/30 text-[11px] font-bold">
+                                                Download 300 DPI Photo
+                                            </a>
+                                        @endif
+                                    @endif
+                                    @if ($lineItem->isRushIdPhoto())
+                                        <a href="{{ auth()->user()?->isOwner() ? route('owner.rush-id-studio') : route('staff.rush-id-studio') }}" wire:navigate class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 border border-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700 text-[11px] font-bold">
+                                            Open Layout Studio
+                                        </a>
                                     @endif
 
                                     @if ($lineItem->isCoverOnly() && ! $lineItem->is_paper_received && ! $lineItem->hasStartedPrinting())
@@ -1973,25 +2031,37 @@ new #[Title('Production Operations Hub')] class extends Component {
                             </div>
 
                             @if ($preflight)
-                                @php
-                                    $detectedPages = (int) ($preflight['detected_total_pages'] ?? 0);
-                                    $detectedBw = (int) ($preflight['detected_bw_pages'] ?? 0);
-                                    $detectedColor = (int) ($preflight['detected_color_pages'] ?? 0);
-                                    $detectedSize = (string) ($preflight['detected_paper_size'] ?? 'Unknown');
-                                    $pageOverride = $detectedPages > 0 && $detectedPages !== (int) $ticketItem->total_pages_count;
-                                    $sizeMismatch = (bool) ($preflight['paper_size_mismatch'] ?? false);
-                                @endphp
-                                <div class="flex flex-wrap items-center gap-2 border-t border-sky-200/80 dark:border-blue-500/30 pt-2.5 text-[11px]">
-                                    <span class="font-bold text-slate-700 dark:text-slate-200">PDF Preflight:</span>
-                                    <span class="pq-badge-neutral tabular-nums">{{ $detectedPages }} pages ({{ $detectedBw }} B&amp;W / {{ $detectedColor }} Color)</span>
-                                    <span class="pq-badge-neutral">Detected {{ $detectedSize }}</span>
-                                    @if ($pageOverride)
-                                        <span class="pq-badge-warning">Customer declared {{ $ticketItem->total_pages_count }} pages (verify before lock)</span>
-                                    @endif
-                                    @if ($sizeMismatch)
-                                        <span class="pq-badge-warning">Paper size mismatch detected</span>
-                                    @endif
-                                </div>
+                                @if (isset($preflight['effective_dpi']))
+                                    <div class="flex flex-wrap items-center gap-2 border-t border-sky-200/80 dark:border-blue-500/30 pt-2.5 text-[11px]">
+                                        <span class="font-bold text-slate-700 dark:text-slate-200">Image Resolution Preflight:</span>
+                                        <span class="{{ ! empty($preflight['dpi_warning']) ? 'pq-badge-danger' : 'pq-badge-success' }} tabular-nums">
+                                            {{ $preflight['effective_dpi'] }} DPI {{ ! empty($preflight['dpi_warning']) ? '(Below Recommended)' : '(Print Ready)' }}
+                                        </span>
+                                        @if (isset($preflight['min_recommended_dpi']))
+                                            <span class="pq-badge-neutral tabular-nums">Min Target: {{ $preflight['min_recommended_dpi'] }} DPI</span>
+                                        @endif
+                                    </div>
+                                @else
+                                    @php
+                                        $detectedPages = (int) ($preflight['detected_total_pages'] ?? 0);
+                                        $detectedBw = (int) ($preflight['detected_bw_pages'] ?? 0);
+                                        $detectedColor = (int) ($preflight['detected_color_pages'] ?? 0);
+                                        $detectedSize = (string) ($preflight['detected_paper_size'] ?? 'Unknown');
+                                        $pageOverride = $detectedPages > 0 && $detectedPages !== (int) $ticketItem->total_pages_count;
+                                        $sizeMismatch = (bool) ($preflight['paper_size_mismatch'] ?? false);
+                                    @endphp
+                                    <div class="flex flex-wrap items-center gap-2 border-t border-sky-200/80 dark:border-blue-500/30 pt-2.5 text-[11px]">
+                                        <span class="font-bold text-slate-700 dark:text-slate-200">PDF Preflight:</span>
+                                        <span class="pq-badge-neutral tabular-nums">{{ $detectedPages }} pages ({{ $detectedBw }} B&amp;W / {{ $detectedColor }} Color)</span>
+                                        <span class="pq-badge-neutral">Detected {{ $detectedSize }}</span>
+                                        @if ($pageOverride)
+                                            <span class="pq-badge-warning">Customer declared {{ $ticketItem->total_pages_count }} pages (verify before lock)</span>
+                                        @endif
+                                        @if ($sizeMismatch)
+                                            <span class="pq-badge-warning">Paper size mismatch detected</span>
+                                        @endif
+                                    </div>
+                                @endif
                             @endif
                         </div>
                     @else
@@ -2233,7 +2303,7 @@ new #[Title('Production Operations Hub')] class extends Component {
                         <div class="flex flex-wrap items-center gap-2 text-slate-700 dark:text-slate-300 tabular-nums">
                             <span class="font-mono font-bold text-slate-900 dark:text-white">{{ $previewItem->order?->order_number ?? 'Order' }}</span>
                             <span class="text-slate-300 dark:text-slate-700">&bull;</span>
-                            <span>{{ $previewItem->isThesisBinding() ? 'Thesis Binding (' . ucfirst((string) $previewItem->binding_type) . ')' : 'Document Printing' }}</span>
+                            <span>{{ $previewItem->displayServiceTitle() }}</span>
                             <span class="text-slate-300 dark:text-slate-700">&bull;</span>
                             <span>{{ $previewItem->paper_size ?? 'A4' }} &middot; {{ $previewItem->copies_count }} {{ Str::plural('copy', (int) $previewItem->copies_count) }}</span>
                             <span class="text-slate-300 dark:text-slate-700">&bull;</span>

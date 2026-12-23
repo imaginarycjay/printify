@@ -193,6 +193,44 @@ class CounterPosService
 
                 $subtotalAmount += $pricing['total_price'];
                 $applicableRushFee = max($applicableRushFee, $pricing['rush_fee']);
+            } elseif ($serviceKey === 'rush_id_photo') {
+                $pricing = app(RushIdPhotoPricingService::class)->calculate($shop, $rawItem);
+
+                $preparedPrintItems[] = [
+                    'service_key' => 'rush_id_photo',
+                    'catalog_product_id' => null,
+                    'catalog_product_variant_id' => null,
+                    'binding_type' => 'none',
+                    'fulfillment_type' => OrderItem::FULFILLMENT_FULL_PACKAGE,
+                    'is_paper_received' => true,
+                    'estimated_spine_thickness_mm' => 0.0,
+                    'bw_pages_count' => 0,
+                    'color_pages_count' => 0,
+                    'total_pages_count' => $pricing['sheets_required'],
+                    'specifications' => $pricing['specifications'],
+                    'cover_color' => null,
+                    'foil_color' => null,
+                    'paper_size' => "{$pricing['sheet_size']} ({$pricing['sheets_required']} ".($pricing['sheets_required'] === 1 ? 'sheet' : 'sheets').')',
+                    'copies_count' => $pricing['copies_count'],
+                    'custom_fields_data' => $pricing['custom_fields_data'],
+                    'selected_addons' => null,
+                    'uploaded_file' => $uploadedFile,
+                    'existing_file_path' => $existingPath,
+                    'document_original_name' => $rawItem['document_original_name'] ?? null,
+                    'preflight_metadata' => is_array($rawItem['preflight_metadata'] ?? null)
+                        ? $rawItem['preflight_metadata']
+                        : ($pricing['effective_dpi'] !== null ? [
+                            'effective_dpi' => $pricing['effective_dpi'],
+                            'dpi_status' => $pricing['dpi_status'],
+                            'dpi_warning' => $pricing['dpi_warning'],
+                            'min_recommended_dpi' => $pricing['min_recommended_dpi'],
+                        ] : null),
+                    'unit_price' => $pricing['unit_price'],
+                    'total_price' => $pricing['total_price'],
+                ];
+
+                $subtotalAmount += $pricing['total_price'];
+                $applicableRushFee = max($applicableRushFee, $pricing['rush_fee']);
             } elseif ($serviceKey === 'thesis_binding') {
                 $this->checkoutService->validateBindingLimits($shop, $rawItem);
                 $this->checkoutService->validateUploadFile($uploadedFile, false, "cart.{$index}.document_file");

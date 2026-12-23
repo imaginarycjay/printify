@@ -20,9 +20,10 @@ new class extends Component {
 
 @php
     $shop = App\Models\PrintShop::publiclyListed()
-        ->with(['services', 'thesisBindingConfig', 'tarpaulinConfig'])->findOrFail($this->shopId);
+        ->with(['services', 'thesisBindingConfig', 'tarpaulinConfig', 'rushIdPhotoConfig'])->findOrFail($this->shopId);
     $documentConfig = App\Models\DocumentPrintingConfig::where('print_shop_id', $shop->id)->first();
     $tarpaulinConfig = $shop->tarpaulinConfig;
+    $rushIdConfig = $shop->rushIdPhotoConfig;
     $customProducts = $shop->catalogProducts()->readyForSale()->with('variants')->get();
 @endphp
 
@@ -78,34 +79,42 @@ new class extends Component {
                 @endif
             </div>
             <div class="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-                @forelse ($shop->services->where('is_active', true)->whereIn('service_key', ['thesis_binding', 'document_printing', 'tarpaulin']) as $offering)
+                @forelse ($shop->services->where('is_active', true)->whereIn('service_key', ['thesis_binding', 'document_printing', 'tarpaulin', 'rush_id_photo']) as $offering)
                     @php
                         $isThesis = $offering->service_key === 'thesis_binding';
                         $isTarpaulin = $offering->service_key === 'tarpaulin';
-                        $config = $isThesis ? $shop->thesisBindingConfig : ($isTarpaulin ? $tarpaulinConfig : $documentConfig);
+                        $isRushId = $offering->service_key === 'rush_id_photo';
+                        $config = $isThesis ? $shop->thesisBindingConfig : ($isTarpaulin ? $tarpaulinConfig : ($isRushId ? $rushIdConfig : $documentConfig));
                         $tarpMinRate = $isTarpaulin ? collect($tarpaulinConfig ? $tarpaulinConfig->resolvedMaterials() : App\Models\TarpaulinConfig::defaultMaterials())->min('price_per_sqft') : null;
-                        $orderRoute = $isThesis ? 'customer.shop.order-thesis' : ($isTarpaulin ? 'customer.shop.order-tarpaulin' : 'customer.shop.order-document');
+                        $rushIdMinRate = $isRushId ? collect($rushIdConfig ? $rushIdConfig->resolvedIdPackages() : App\Models\RushIdPhotoConfig::defaultIdPackages())->where('is_active', true)->min('price') : null;
+                        $orderRoute = $isThesis ? 'customer.shop.order-thesis' : ($isTarpaulin ? 'customer.shop.order-tarpaulin' : ($isRushId ? 'customer.shop.order-rush-id' : 'customer.shop.order-document'));
                         $accentClasses = $isThesis
                             ? 'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300'
                             : ($isTarpaulin
                                 ? 'border-purple-200 bg-purple-50 text-purple-700 dark:border-purple-800 dark:bg-purple-950/60 dark:text-purple-300'
-                                : 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300');
+                                : ($isRushId
+                                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                    : 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300'));
                         $btnClasses = $isThesis
                             ? 'bg-indigo-600 hover:bg-indigo-700 dark:hover:bg-indigo-500'
                             : ($isTarpaulin
                                 ? 'bg-purple-600 hover:bg-purple-700 dark:hover:bg-purple-500'
-                                : 'bg-blue-600 hover:bg-blue-700 dark:hover:bg-blue-500');
+                                : ($isRushId
+                                    ? 'bg-emerald-600 hover:bg-emerald-700 dark:hover:bg-emerald-500'
+                                    : 'bg-blue-600 hover:bg-blue-700 dark:hover:bg-blue-500'));
                     @endphp
                     <article wire:key="offering-{{ $offering->id }}" class="flex flex-col gap-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
                         <div class="flex items-center justify-between gap-3">
-                            <span class="flex size-12 items-center justify-center rounded-2xl border {{ $accentClasses }}"><flux:icon :name="$isThesis ? 'book-open' : ($isTarpaulin ? 'photo' : 'document-text')" class="size-6" /></span>
+                            <span class="flex size-12 items-center justify-center rounded-2xl border {{ $accentClasses }}"><flux:icon :name="$isThesis ? 'book-open' : ($isTarpaulin ? 'photo' : ($isRushId ? 'camera' : 'document-text'))" class="size-6" /></span>
                             <x-service-status :offering="$offering" />
                         </div>
                         <div class="flex-1 space-y-2">
-                            <h3 class="text-lg font-extrabold">{{ $isThesis ? 'Thesis binding' : ($isTarpaulin ? 'Tarpaulin printing' : 'Document printing') }}</h3>
-                            <p class="text-sm leading-relaxed text-slate-500 dark:text-slate-400">{{ $isThesis ? 'Customize your binding, cover, foil and manuscript specifications.' : ($isTarpaulin ? 'Wide-format banners with roll-width validation, DPI check, eyelets, and dowels.' : 'Choose your paper, color mode, copies and finishing options.') }}</p>
+                            <h3 class="text-lg font-extrabold">{{ $isThesis ? 'Thesis binding' : ($isTarpaulin ? 'Tarpaulin printing' : ($isRushId ? 'Rush ID & Photo printing' : 'Document printing')) }}</h3>
+                            <p class="text-sm leading-relaxed text-slate-500 dark:text-slate-400">{{ $isThesis ? 'Customize your binding, cover, foil and manuscript specifications.' : ($isTarpaulin ? 'Wide-format banners with roll-width validation, DPI check, eyelets, and dowels.' : ($isRushId ? '1x1, 2x2 & Passport gang-sheet ID packages, 2R–A4 photo prints, and live 300 DPI crop preview.' : 'Choose your paper, color mode, copies and finishing options.')) }}</p>
                             @if ($isTarpaulin && $tarpMinRate !== null)
                                 <p class="pt-2 text-sm text-slate-500 dark:text-slate-400">From <strong class="text-lg tabular-nums text-slate-900 dark:text-slate-100">₱{{ number_format((float) $tarpMinRate, 2) }}</strong> / sq.ft.</p>
+                            @elseif ($isRushId && $rushIdMinRate !== null)
+                                <p class="pt-2 text-sm text-slate-500 dark:text-slate-400">ID sets from <strong class="text-lg tabular-nums text-slate-900 dark:text-slate-100">₱{{ number_format((float) $rushIdMinRate, 2) }}</strong> / set</p>
                             @elseif ($config)
                                 <p class="pt-2 text-sm text-slate-500 dark:text-slate-400">{{ $isThesis ? 'Hardbound from' : 'A4 black & white from' }} <strong class="text-lg tabular-nums text-slate-900 dark:text-slate-100">₱{{ number_format((float) ($isThesis ? $config->hardbound_base_price : $config->getAttribute('page_price_bw_a4')), 2) }}</strong> {{ $isThesis ? '/ book' : '/ page' }}</p>
                             @endif

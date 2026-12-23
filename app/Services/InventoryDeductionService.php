@@ -9,6 +9,7 @@ use App\Models\InventoryItem;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\PrintShop;
+use App\Models\RushIdPhotoConfig;
 use App\Models\ServiceBom;
 use App\Models\StockMovement;
 use App\Models\TarpaulinConfig;
@@ -425,6 +426,12 @@ class InventoryDeductionService
             );
         }
 
+        if ($serviceKey === 'rush_id_photo') {
+            return $this->mergeRequirementsByItem(
+                $this->resolveRequirementsForRushIdPhoto($shop, $orderItem)
+            );
+        }
+
         /** @var Collection<int, ServiceBom> $serviceBoms */
         $serviceBoms = ServiceBom::where('print_shop_id', $shop->id)
             ->where('service_key', $serviceKey)
@@ -594,6 +601,76 @@ class InventoryDeductionService
                         'item_id' => $dowelItem->id,
                         'quantity' => (float) $dowelCount,
                         'note' => 'Tarpaulin Dowels',
+                    ];
+                }
+            }
+        }
+
+        return $requirements;
+    }
+
+    /**
+     * Resolve coupled 3-part BOQ requirements for a Dedicated Rush ID & Photo Printing order item
+     * (Physical Photo Paper Sheets + Photo Ink ml + Packaging Pouches).
+     *
+     * @return array<int, array{item_id: int, quantity: float, note: string}>
+     */
+    protected function resolveRequirementsForRushIdPhoto(PrintShop $shop, OrderItem $orderItem): array
+    {
+        $config = RushIdPhotoConfig::where('print_shop_id', $shop->id)->first();
+        if ($config && ! $config->auto_deduct_inventory) {
+            return [];
+        }
+
+        $specs = is_array($orderItem->specifications) ? $orderItem->specifications : [];
+        $sheetsRequired = max(1, (int) ($specs['sheets_required'] ?? 1));
+        $sheetSize = strtoupper((string) ($specs['sheet_size'] ?? '4R'));
+        $pouchCount = max(0, (int) ($specs['pouch_count_total'] ?? 0));
+        $requirements = [];
+
+        // 1. Physical Photo Paper Sheets (4R / 5R / A4 mapped per paper finish)
+        $paperInvId = isset($specs['paper_inventory_item_id']) && is_numeric($specs['paper_inventory_item_id'])
+            ? (int) $specs['paper_inventory_item_id']
+            : null;
+        if ($paperInvId !== null) {
+            $paperItem = InventoryItem::where('print_shop_id', $shop->id)->find($paperInvId);
+            if ($paperItem instanceof InventoryItem) {
+                $finishLabel = (string) ($specs['paper_finish_name'] ?? 'Photo Paper');
+                $requirements[] = [
+                    'item_id' => $paperItem->id,
+                    'quantity' => (float) $sheetsRequired,
+                    'note' => "{$sheetSize} {$finishLabel}",
+                ];
+            }
+        }
+
+        if ($config instanceof RushIdPhotoConfig) {
+            // 2. Photo Dye / Pigment Ink (ml)
+            $inkPerSheet = $sheetSize === 'A4'
+                ? max(0.0, (float) $config->bom_ink_ml_per_a4_sheet)
+                : max(0.0, (float) $config->bom_ink_ml_per_4r_sheet);
+            if ($config->bom_ink_item_id !== null && $inkPerSheet > 0.0) {
+                $inkItem = InventoryItem::where('print_shop_id', $shop->id)->find($config->bom_ink_item_id);
+                if ($inkItem instanceof InventoryItem) {
+                    $inkMl = round($sheetsRequired * $inkPerSheet, 2);
+                    if ($inkMl > 0.0) {
+                        $requirements[] = [
+                            'item_id' => $inkItem->id,
+                            'quantity' => $inkMl,
+                            'note' => 'Photo Dye / Pigment Ink',
+                        ];
+                    }
+                }
+            }
+
+            // 3. ID / Photo Packaging Pouch
+            if ($config->bom_pouch_item_id !== null && $pouchCount > 0) {
+                $pouchItem = InventoryItem::where('print_shop_id', $shop->id)->find($config->bom_pouch_item_id);
+                if ($pouchItem instanceof InventoryItem) {
+                    $requirements[] = [
+                        'item_id' => $pouchItem->id,
+                        'quantity' => (float) $pouchCount,
+                        'note' => 'ID / Photo Packaging Pouch',
                     ];
                 }
             }

@@ -1,3 +1,5 @@
+import './rush-id-studio';
+
 let cleanupLandingHeader = () => {};
 
 function initializeLandingHeader() {
@@ -107,7 +109,7 @@ document.addEventListener('livewire:navigating', () => {
 document.addEventListener('livewire:navigated', initializeLandingMotion);
 
 /**
- * Render protected inline PDF preview streams inside the Staff Direct Browser Print modal.
+ * Render protected inline PDF or raster image preview streams inside the Staff Direct Browser Print modal.
  */
 window.renderPressQueuePdfPreview = async function (url, containerEl, statusEl) {
     if (!url || !containerEl) {
@@ -118,17 +120,37 @@ window.renderPressQueuePdfPreview = async function (url, containerEl, statusEl) 
     containerEl.innerHTML = '';
 
     try {
+        const response = await fetch(url, { credentials: 'same-origin' });
+        if (!response.ok) {
+            throw new Error(`Preview stream returned HTTP ${response.status}`);
+        }
+
+        const contentType = (response.headers.get('content-type') || '').toLowerCase();
+
+        // Native high-resolution raster image preview (Rush ID 300 DPI gang-sheets, Photo Prints, PNG/JPEG artwork)
+        if (contentType.startsWith('image/')) {
+            const blob = await response.blob();
+            const imgUrl = URL.createObjectURL(blob);
+            const img = document.createElement('img');
+            img.src = imgUrl;
+            img.alt = 'Print-ready image preview';
+            img.className = 'bg-white shadow-md rounded border border-slate-300 max-w-full h-auto max-h-[72vh] object-contain';
+            img.addEventListener('load', () => {
+                if (statusEl) {
+                    statusEl.textContent = `${img.naturalWidth} x ${img.naturalHeight} px image ready · Inline stream locked`;
+                }
+                containerEl.dataset.pdfRendered = 'true';
+            }, { once: true });
+            containerEl.appendChild(img);
+            return;
+        }
+
         const [{ default: workerUrl }, pdfjsImport] = await Promise.all([
             import('pdfjs-dist/build/pdf.worker.min.js?url'),
             import('pdfjs-dist'),
         ]);
         const pdfjsLib = pdfjsImport.getDocument ? pdfjsImport : (pdfjsImport.default ?? window.pdfjsLib);
         pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
-
-        const response = await fetch(url, { credentials: 'same-origin' });
-        if (!response.ok) {
-            throw new Error(`Preview stream returned HTTP ${response.status}`);
-        }
 
         const buffer = await response.arrayBuffer();
         const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buffer) }).promise;
